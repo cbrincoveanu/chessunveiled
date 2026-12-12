@@ -1,0 +1,27 @@
+{
+	email {$ACME_EMAIL:admin@chessunveiled.com}
+}
+
+www.{$DOMAIN:chessunveiled.com} {
+	redir https://{$DOMAIN:chessunveiled.com}{uri} permanent
+}
+
+{$DOMAIN:chessunveiled.com} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "geolocation=(), microphone=(), camera=()"
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	reverse_proxy app:8000
+
+	log {
+		output stdout
+		format console
+	}
+}

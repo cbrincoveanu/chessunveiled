@@ -1,0 +1,15 @@
+.git
+.github
+.env
+.env.*
+!.env.example
+backend/__pycache__
+backend/**/__pycache__
+backend/.pytest_cache
+backend/tests
+frontend/node_modules
+frontend/dist
+frontend/public/engine
+frontend/tsconfig.tsbuildinfo
+data
+*.log

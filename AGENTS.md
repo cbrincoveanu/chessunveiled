@@ -12,8 +12,8 @@ docker compose up -d db
 export DATABASE_URL=postgresql://chessunveiled:chessunveiled@127.0.0.1:55432/chessunveiled
 
 # Backend
-python -m pip install -r backend/requirements.txt
-cd backend && alembic upgrade head && cd ..
+python -m pip install -r backend/requirements-dev.txt
+alembic upgrade head
 PYTHONPATH=backend pytest -v backend/tests
 
 # Frontend

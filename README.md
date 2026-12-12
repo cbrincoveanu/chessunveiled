@@ -1,0 +1,214 @@
+# ♞ Chess Unveiled
+
+**Multi-user, free-forever, open-source chess trainer.**
+`https://chessunveiled.com`
+
+Chess Unveiled turns your Lichess Studies into a living repertoire sparring partner,
+adds Speed-Gated Rolling Woodpecker puzzles, merges White/Black repertoires by
+position, finds your highest-reach repertoire gaps, and checks real games against
+the exact line you planned.
+
+- **Sign in with Lichess** using OAuth2 + PKCE — no passwords shared.
+- **Train:** realistic or rusty-targeted sparring, in-book then out-of-book,
+  browser-WASM Stockfish replies and move-by-move CPL review.
+- **Puzzles:** first-sight transfer and rolling Woodpecker repetition, with
+  hidden timer/rating/themes until the reveal.
+- **Repertoire:** merged FEN graph, transpositions, conflicts, Lichess Explorer,
+  Cloud/browser eval, and an integrated Gap Finder.
+- **Games:** recent Lichess games, an OTB Lichess Study, or pasted PGN.
+- **No ads, no trackers, no server-side engine.** Shared caches are keyed only by
+  position; all user data is scoped by account and cascades on deletion.
+
+## Architecture
+
+```text
+Browser (React + Chessground + chess.js)
+  ├── /api/* ───────────────┐
+  ├── Stockfish WASM worker │  (out-of-book moves, eval misses)
+  └── Lichess OAuth redirect│
+                            ▼
+                     FastAPI (Python 3.12)
+                      ├── Fernet token vault + opaque sessions
+                      ├── user-scoped repertoire / training / puzzles
+                      ├── shared explorer + eval caches
+                      └── Lichess API with the user's own token
+                            │
+                            ▼
+                     PostgreSQL 17
+```
+
+Production:
+
+```text
+Internet → Caddy (auto HTTPS) → app container → PostgreSQL (internal network)
+                                  ▲
+                           GHCR multi-arch image
+                                  ▲
+                    GitHub Actions (test → build → SSH deploy)
+```
+
+No Stockfish package is installed on the server. `stockfish-*-lite-single`
+WASM is copied from the official npm package into the frontend build and served
+as `/engine/stockfish.js` + `/engine/stockfish.wasm`. It requires no
+cross-origin isolation headers.
+
+## Quick start with Docker
+
+```bash
+cp .env.example .env
+# Set SECRET_KEY and POSTGRES_PASSWORD. For local HTTP keep COOKIE_SECURE=false.
+
+docker compose up -d --build
+```
+
+Open <http://localhost:8000>. The local PostgreSQL container is exposed on
+`127.0.0.1:55432` so host-side tests and `uvicorn` can use it.
+
+## Local development
+
+```bash
+cp .env.example .env
+docker compose up -d db
+
+export DATABASE_URL="postgresql://chessunveiled:YOUR_DB_PASSWORD@127.0.0.1:55432/chessunveiled"
+python -m pip install -r backend/requirements-dev.txt
+alembic upgrade head
+PYTHONPATH=backend uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+In another terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+`npm run dev` and `npm run build` copy the lite single-threaded Stockfish WASM
+into `frontend/public/engine/` automatically. Vite proxies `/api` to
+`127.0.0.1:8000`.
+
+## Tests
+
+The backend suite uses a real PostgreSQL 17 database and fake HTTP boundaries —
+no external network calls. If PostgreSQL is unavailable locally, the suite skips
+with a clear message. CI sets `REQUIRE_POSTGRES=1`, so there is no fallback in
+CI.
+
+```bash
+export DATABASE_URL="postgresql://chessunveiled:YOUR_DB_PASSWORD@127.0.0.1:55432/chessunveiled"
+alembic upgrade head
+PYTHONPATH=backend pytest -v backend/tests
+
+cd frontend
+npm test -- --run
+npm run build
+test -s dist/engine/stockfish.js
+test -s dist/engine/stockfish.wasm
+```
+
+The suite covers PKCE login/callback, CSRF, user A vs user B isolation, account
+cascade deletion preserving shared caches, eval-cache poisoning rules,
+transpositions/conflicts, the Gap Finder, sparring with browser-supplied
+out-of-book moves and review, real-game deviations, and Woodpecker SRS
+graduation.
+
+## Configuration
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | PostgreSQL connection string. Compose overrides it for the `db` service. |
+| `SECRET_KEY` | Derives the Fernet key for Lichess tokens and signs nothing else. Use 32+ random bytes. |
+| `POSTGRES_PASSWORD` | Local/prod database password. URL-encode special characters if constructing `DATABASE_URL` manually. |
+| `PUBLIC_BASE_URL` | Exact public origin. Controls OAuth redirect URI, CSRF Origin checks, secure cookies. |
+| `LICHESS_CLIENT_ID` | `chessunveiled.com` for the public instance. Lichess requires no static client registration. |
+| `COOKIE_SECURE` | Force secure session cookies. Automatically true when `PUBLIC_BASE_URL` is HTTPS. |
+| `DOMAIN` | Production apex domain used by Caddy and Compose. |
+| `GHCR_OWNER` | GHCR owner used by production Compose; CI passes the repository owner automatically. |
+| `OPERATOR_NAME`, `OPERATOR_ADDRESS`, `OPERATOR_CONTACT_EMAIL` | Optional Impressum details shown in the Privacy & Legal modal. |
+| `GITHUB_REPOSITORY_URL` | Optional source link shown in the footer. |
+| `TEST_DATABASE_URL` | Optional local test URL alias. |
+
+Secrets, `.env`, `data/`, `node_modules/`, and build output are gitignored.
+
+## First-Time Hetzner Bootstrap (10 minutes)
+
+1. **DNS:** point `A`/`AAAA` records for the apex domain and `www` at the
+   server. Open inbound TCP `80` and `443` (and UDP `443` for HTTP/3).
+2. **Server directory and environment:**
+
+   ```bash
+   ssh root@YOUR_SERVER
+   mkdir -p /opt/chessunveiled/deploy
+   cd /opt/chessunveiled
+   cat > .env <<'ENV'
+   SECRET_KEY=PASTE_OPENSSL_RAND_HEX_32
+   POSTGRES_PASSWORD=PASTE_A_STRONG_PASSWORD
+   DOMAIN=chessunveiled.com
+   PUBLIC_BASE_URL=https://chessunveiled.com
+   LICHESS_CLIENT_ID=chessunveiled.com
+   COOKIE_SECURE=true
+   GHCR_OWNER=YOUR_GITHUB_OWNER
+   OPERATOR_NAME=
+   OPERATOR_ADDRESS=
+   OPERATOR_CONTACT_EMAIL=
+   GITHUB_REPOSITORY_URL=https://github.com/YOUR_GITHUB_OWNER/chessunveiled
+   ENV
+   chmod 600 .env
+   openssl rand -hex 32   # use the output for SECRET_KEY
+   ```
+
+   The deploy workflow places `docker-compose.prod.yml` and
+   `deploy/Caddyfile` in this directory. `POSTGRES_PASSWORD` must not contain
+   characters that break the Compose-generated URL unless you URL-encode them.
+3. **Docker:** install Docker Engine + Compose plugin. Make the GHCR package
+   public after the first workflow run, or log the server into GHCR
+   (`docker login ghcr.io`).
+4. **GitHub repository secrets:** add
+   `HETZNER_HOST` (IP/DNS), `HETZNER_USER` (`root` or a deploy user with Docker
+   access), `HETZNER_SSH_KEY` (private key), and optionally `HETZNER_PORT`
+   (default `22`).
+5. **First deploy:** push to `main`. GitHub Actions runs the PostgreSQL-backed
+   suite, publishes
+   `ghcr.io/<repo-owner>/chessunveiled:latest` and `:<commit-sha>`, copies the
+   compose/Caddy files over SSH, pulls the exact SHA, starts the stack, polls
+   `/api/healthz` for up to 30 seconds, prunes dangling images, and leaves Caddy
+   to issue certificates automatically.
+
+Caddy redirects `www` to the apex, enables zstd/gzip, serves the app with
+security headers, and keeps the database off the host network. PostgreSQL data
+and Caddy certificates live in named volumes.
+
+### Updating and backups
+
+Every push to `main` is a deployment. GitHub Actions deploys the exact commit
+SHA. For backups:
+
+```bash
+cd /opt/chessunveiled
+docker compose -f docker-compose.prod.yml exec -T db \
+  pg_dump -U chessunveiled chessunveiled | gzip > chessunveiled-$(date +%F).sql.gz
+```
+
+## API overview
+
+- `/api/auth/login`, `/callback`, `/me`, `/logout`, `DELETE /account`
+- `/api/settings`, `/api/studies`, `/api/studies/importable`, `/api/studies/sync`
+- `/api/repertoire/position`, `/conflicts`, `/scope-entry`
+- `/api/eval`, `/api/eval/cache-batch`, `/api/eval/contribute`
+- `/api/explorer`
+- `/api/analysis/gaps/start`, `/api/analysis/jobs/{id}`, `/api/analysis/snapshot`
+- `/api/training/start`, `/{id}/move`, `/{id}/opponent-move`, `/hint`,
+  `/prepare-review`, `/finish`
+- `/api/puzzles/start`, `/{id}/move`, `/{id}/reveal`, `/speed-stats`
+- `/api/game-check`, `/lichess`, `/study`
+- `/api/healthz`, `/api/meta`
+
+All mutating `/api` routes require `X-Requested-With: ChessUnveiled` or a
+same-origin `Origin`, in addition to the SameSite=Lax session cookie.
+
+## License
+
+GPL-3.0-or-later. Chessground and Stockfish are GPL-3.0. See `LICENSE`.
+
+Lichess is a separate service and is not affiliated with Chess Unveiled.

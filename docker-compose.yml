@@ -1,0 +1,41 @@
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: chessunveiled
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chessunveiled}
+      POSTGRES_DB: chessunveiled
+    ports:
+      - "55432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chessunveiled -d chessunveiled"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://chessunveiled:${POSTGRES_PASSWORD:-chessunveiled}@db:5432/chessunveiled
+      SECRET_KEY: ${SECRET_KEY:-dev-only-change-me-before-deploying}
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:8000}
+      LICHESS_CLIENT_ID: ${LICHESS_CLIENT_ID:-chessunveiled.com}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      OPERATOR_NAME: ${OPERATOR_NAME:-}
+      OPERATOR_CONTACT_EMAIL: ${OPERATOR_CONTACT_EMAIL:-}
+      OPERATOR_ADDRESS: ${OPERATOR_ADDRESS:-}
+      GITHUB_REPOSITORY_URL: ${GITHUB_REPOSITORY_URL:-https://github.com}
+
+volumes:
+  pgdata:
