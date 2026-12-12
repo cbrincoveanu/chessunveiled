@@ -9,6 +9,7 @@ venv/
 node_modules/
 frontend/dist/
 frontend/tsconfig.tsbuildinfo
+frontend/public/engine/
 .DS_Store
 *.log
 coverage/
