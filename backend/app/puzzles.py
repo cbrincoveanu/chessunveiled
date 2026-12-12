@@ -1,0 +1,693 @@
+from __future__ import annotations
+
+import math
+import secrets
+import time
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import chess
+from psycopg.types.json import Jsonb
+
+from app.chess_utils import ensure_full_fen, normalize_fen, turn_color
+from app.db import db_session, load_settings
+from app.lichess import LichessClient
+
+DEFAULT_BASE_MS = 8000
+DEFAULT_PER_PLY_MS = 3000
+FAST_MULTIPLIER = 1.25
+ACTIVE_ATTEMPTS: dict[str, dict[str, Any]] = {}
+ATTEMPT_TTL_SECONDS = 7200
+
+
+def _user_moves(solution: list[str]) -> int:
+    return max(1, math.ceil(len(solution) / 2))
+
+
+def baseline_for(solution: list[str]) -> tuple[int, int, int]:
+    plies = _user_moves(solution)
+    baseline = DEFAULT_BASE_MS + DEFAULT_PER_PLY_MS * plies
+    return plies, baseline, int(round(baseline * FAST_MULTIPLIER))
+
+
+def _puzzle_dict(row: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "puzzle_id": row["puzzle_id"],
+        "pre_fen": row["pre_fen"],
+        "trigger_uci": row["trigger_uci"],
+        "start_fen": row["start_fen"],
+        "user_color": row["user_color"],
+        "solution": [str(move) for move in (row["solution_json"] or [])],
+        "rating": row.get("rating"),
+        "plays": row.get("plays") or 0,
+        "themes": [str(theme) for theme in (row["themes_json"] or [])],
+        "angle": row.get("angle") or "mix",
+        "difficulty_bucket": row.get("difficulty_bucket") or "normal",
+        "game_id": row.get("game_id"),
+        "game_url": row.get("game_url"),
+    }
+
+
+def _solution_san(start_fen: str, solution: list[str]) -> list[str]:
+    board = chess.Board(ensure_full_fen(start_fen))
+    sans: list[str] = []
+    for uci in solution:
+        try:
+            move = chess.Move.from_uci(uci)
+        except ValueError:
+            break
+        if move not in board.legal_moves:
+            break
+        sans.append(board.san(move))
+        board.push(move)
+    return sans
+
+
+def _enroll(
+    conn, user_id: str, puzzle: dict[str, Any]
+) -> dict[str, Any]:
+    user_plies, baseline, fast_threshold = baseline_for(puzzle["solution"])
+    conn.execute(
+        """
+        INSERT INTO puzzle_srs
+            (user_id, puzzle_id, baseline_ms, target_ms, fast_threshold_ms, due_at)
+        VALUES (%s, %s, %s, %s, %s, now())
+        ON CONFLICT (user_id, puzzle_id) DO NOTHING
+        """,
+        (
+            user_id,
+            puzzle["puzzle_id"],
+            baseline,
+            baseline,
+            fast_threshold,
+        ),
+    )
+    return {
+        **puzzle,
+        "user_plies": user_plies,
+        "baseline_ms": baseline,
+        "target_ms": baseline,
+        "fast_threshold_ms": fast_threshold,
+    }
+
+
+def _get_user_puzzle_rating(user_id: str) -> int:
+    settings = load_settings(user_id)
+    return int(settings.get("puzzle_rating") or 1500)
+
+
+def _select_pool_puzzle(
+    user_id: str, user_rating: int, angle: str, difficulty_bucket: str
+) -> dict[str, Any] | None:
+    with db_session() as conn:
+        row = conn.execute(
+            """
+            SELECT p.*, s.attempts AS srs_attempts
+            FROM puzzles p
+            LEFT JOIN puzzle_srs s
+              ON s.user_id = %s AND s.puzzle_id = p.puzzle_id
+            WHERE s.puzzle_id IS NULL
+              AND p.angle = %s
+              AND p.difficulty_bucket = %s
+              AND p.rating IS NOT NULL
+              AND p.rating BETWEEN %s AND %s
+            ORDER BY abs(p.rating - %s) ASC, p.created_at DESC
+            LIMIT 12
+            """,
+            (
+                user_id,
+                angle,
+                difficulty_bucket,
+                user_rating - 250,
+                user_rating + 250,
+                user_rating,
+            ),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def _store_puzzles(puzzles: list[dict[str, Any]]) -> None:
+    with db_session() as conn:
+        for puzzle in puzzles:
+            conn.execute(
+                """
+                INSERT INTO puzzles
+                    (puzzle_id, pre_fen, trigger_uci, start_fen, user_color,
+                     solution_json, rating, plays, themes_json, angle,
+                     difficulty_bucket, game_id, game_url)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (puzzle_id) DO NOTHING
+                """,
+                (
+                    puzzle["puzzle_id"],
+                    puzzle["pre_fen"],
+                    puzzle["trigger_uci"],
+                    puzzle["start_fen"],
+                    puzzle["user_color"],
+                    Jsonb(puzzle["solution"]),
+                    puzzle["rating"],
+                    puzzle["plays"],
+                    Jsonb(puzzle["themes"]),
+                    puzzle["angle"],
+                    puzzle["difficulty_bucket"],
+                    puzzle["game_id"],
+                    puzzle["game_url"],
+                ),
+            )
+
+
+async def _ensure_pool(
+    user_id: str,
+    lichess: LichessClient,
+    angle: str,
+    difficulty_bucket: str,
+) -> bool:
+    """Enroll a global or freshly-fetched puzzle. Returns True when one is ready."""
+    user_rating = _get_user_puzzle_rating(user_id)
+    candidate = _select_pool_puzzle(user_id, user_rating, angle, difficulty_bucket)
+    if candidate is not None:
+        with db_session() as conn:
+            _enroll(conn, user_id, _puzzle_dict(candidate))
+        return True
+
+    fetched = await lichess.fetch_puzzle_batch(
+        angle, difficulty_bucket, nb=30
+    )
+    if not fetched:
+        return False
+    _store_puzzles(fetched)
+    # Take a near-rating puzzle from the freshly stored batch.
+    candidate = _select_pool_puzzle(user_id, user_rating, angle, difficulty_bucket)
+    if candidate is None:
+        candidate = min(
+            fetched,
+            key=lambda item: abs(int(item.get("rating") or user_rating) - user_rating),
+        )
+        with db_session() as conn:
+            row = conn.execute(
+                "SELECT * FROM puzzles WHERE puzzle_id = %s",
+                (candidate["puzzle_id"],),
+            ).fetchone()
+        candidate = dict(row) if row else None
+    if candidate is None:
+        return False
+    with db_session() as conn:
+        _enroll(conn, user_id, _puzzle_dict(candidate))
+    return True
+
+
+def _prune_active_attempts() -> None:
+    cutoff = time.monotonic() - ATTEMPT_TTL_SECONDS
+    for token in [key for key, value in ACTIVE_ATTEMPTS.items() if value["started"] < cutoff]:
+        ACTIVE_ATTEMPTS.pop(token, None)
+
+
+async def start_attempt(
+    user_id: str,
+    lichess: LichessClient,
+    *,
+    angle: str | None = None,
+    difficulty_bucket: str = "normal",
+) -> dict[str, Any]:
+    _prune_active_attempts()
+    settings = load_settings(user_id)
+    selected_angle = angle or str(settings.get("puzzle_angle") or "mix")
+    with db_session() as conn:
+        due = conn.execute(
+            """
+            SELECT p.*, s.attempts AS srs_attempts, s.best_ms, s.target_ms,
+                   s.fast_threshold_ms
+            FROM puzzle_srs s
+            JOIN puzzles p ON p.puzzle_id = s.puzzle_id
+            WHERE s.user_id = %s AND s.due_at <= now()
+              AND (%s = 'mix' OR p.angle = %s)
+            ORDER BY s.due_at ASC
+            LIMIT 1
+            """,
+            (user_id, selected_angle, selected_angle),
+        ).fetchone()
+    if due is None:
+        if not await _ensure_pool(user_id, lichess, selected_angle, difficulty_bucket):
+            raise ValueError(
+                "No puzzles available. Reconnect Lichess or try another angle."
+            )
+        with db_session() as conn:
+            due = conn.execute(
+                """
+                SELECT p.*, s.attempts AS srs_attempts, s.best_ms, s.target_ms,
+                       s.fast_threshold_ms
+                FROM puzzle_srs s
+                JOIN puzzles p ON p.puzzle_id = s.puzzle_id
+                WHERE s.user_id = %s AND s.due_at <= now()
+                  AND p.angle = %s
+                ORDER BY s.due_at ASC
+                LIMIT 1
+                """,
+                (user_id, selected_angle),
+            ).fetchone()
+    if due is None:
+        raise ValueError("No puzzles available right now.")
+
+    puzzle = _puzzle_dict(due)
+    first_sight = int(due["srs_attempts"] or 0) == 0
+    user_plies = _user_moves(puzzle["solution"])
+    attempt_token = secrets.token_urlsafe(24)
+    ACTIVE_ATTEMPTS[attempt_token] = {
+        "user_id": str(user_id),
+        "puzzle": puzzle,
+        "index": 0,
+        "started": time.monotonic(),
+        "started_at": datetime.now(timezone.utc),
+        "first_sight": first_sight,
+        "attempt_no": int(due["srs_attempts"] or 0) + 1,
+        "user_plies": user_plies,
+        "target_ms": int(due["target_ms"] or puzzle.get("target_ms") or 0)
+        or baseline_for(puzzle["solution"])[1],
+        "fast_threshold_ms": int(
+            due["fast_threshold_ms"] or baseline_for(puzzle["solution"])[2]
+        ),
+    }
+    return {
+        "attempt_token": attempt_token,
+        "puzzle_id": puzzle["puzzle_id"],
+        "pre_fen": puzzle["pre_fen"],
+        "trigger_uci": puzzle["trigger_uci"],
+        "start_fen": puzzle["start_fen"],
+        "fen": puzzle["start_fen"],
+        "user_color": puzzle["user_color"],
+        "orientation": puzzle["user_color"],
+        "first_sight": first_sight,
+        "attempt_no": int(due["srs_attempts"] or 0) + 1,
+        "hidden": {
+            "timer": True,
+            "rating": True,
+            "themes": True,
+            "solution": True,
+        },
+    }
+
+
+def _attempt_for(user_id: str, puzzle_id: str, token: str) -> dict[str, Any]:
+    attempt = ACTIVE_ATTEMPTS.get(token)
+    if not attempt:
+        raise KeyError("Puzzle attempt not found or expired")
+    if str(attempt["user_id"]) != str(user_id):
+        raise KeyError("Puzzle attempt not found or expired")
+    if attempt["puzzle"]["puzzle_id"] != puzzle_id:
+        raise KeyError("Puzzle attempt not found or expired")
+    return attempt
+
+
+def _apply_move(board: chess.Board, uci: str) -> chess.Move | None:
+    try:
+        move = chess.Move.from_uci(uci)
+    except ValueError:
+        return None
+    if move not in board.legal_moves:
+        return None
+    board.push(move)
+    return move
+
+
+async def _finish_attempt(
+    user_id: str,
+    lichess: LichessClient,
+    attempt: dict[str, Any],
+    *,
+    solved: bool,
+    elapsed_ms: int,
+) -> dict[str, Any]:
+    puzzle = attempt["puzzle"]
+    first_sight = bool(attempt["first_sight"])
+    fast = solved and elapsed_ms <= int(attempt["fast_threshold_ms"])
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT * FROM puzzle_srs WHERE user_id = %s AND puzzle_id = %s",
+            (user_id, puzzle["puzzle_id"]),
+        ).fetchone()
+        if row is None:
+            user_plies, baseline, fast_threshold = baseline_for(puzzle["solution"])
+            conn.execute(
+                """
+                INSERT INTO puzzle_srs
+                    (user_id, puzzle_id, baseline_ms, target_ms, fast_threshold_ms, due_at)
+                VALUES (%s, %s, %s, %s, %s, now())
+                """,
+                (user_id, puzzle["puzzle_id"], baseline, baseline, fast_threshold),
+            )
+            row = conn.execute(
+                "SELECT * FROM puzzle_srs WHERE user_id = %s AND puzzle_id = %s",
+                (user_id, puzzle["puzzle_id"]),
+            ).fetchone()
+
+        attempts = int(row["attempts"]) + 1
+        wins = int(row["wins"]) + (1 if solved else 0)
+        best_ms = (
+            min(int(row["best_ms"]), elapsed_ms)
+            if row["best_ms"] is not None
+            else (elapsed_ms if solved else None)
+        )
+        fast_streak = int(row["fast_streak"] or 0)
+        status = str(row["status"] or "learning")
+        interval_days = 1
+        if solved and fast:
+            fast_streak += 1
+            if status == "confirming":
+                status = "mastered"
+                interval_days = 45
+            elif fast_streak >= 2:
+                status = "confirming"
+                interval_days = 3
+            else:
+                status = "learning"
+                interval_days = 1
+        elif solved:
+            status = "learning"
+            interval_days = 1
+            fast_streak = 0
+        else:
+            status = "learning"
+            interval_days = 1
+            fast_streak = 0
+
+        baseline = int(row["baseline_ms"])
+        adaptive_target = baseline
+        if solved and best_ms:
+            adaptive_target = max(3000, min(baseline, int(best_ms * 1.1)))
+        fast_threshold = int(round(adaptive_target * FAST_MULTIPLIER))
+        due_at = datetime.now(timezone.utc) + timedelta(days=interval_days)
+        conn.execute(
+            """
+            UPDATE puzzle_srs
+            SET status = %s, attempts = %s, wins = %s, best_ms = %s, last_ms = %s,
+                target_ms = %s, fast_threshold_ms = %s, interval_days = %s,
+                fast_streak = %s, due_at = %s, last_reviewed_at = now()
+            WHERE user_id = %s AND puzzle_id = %s
+            """,
+            (
+                status,
+                attempts,
+                wins,
+                best_ms,
+                elapsed_ms,
+                adaptive_target,
+                fast_threshold,
+                interval_days,
+                fast_streak,
+                due_at,
+                user_id,
+                puzzle["puzzle_id"],
+            ),
+        )
+        user_rating = _get_user_puzzle_rating(user_id)
+        impulsive = bool((not solved) and elapsed_ms < max(1500, int(attempt["target_ms"] * 0.35)))
+        attempt_row = conn.execute(
+            """
+            INSERT INTO puzzle_attempts
+                (user_id, puzzle_id, attempt_no, is_first_sight, solved, elapsed_ms,
+                 user_plies, ms_per_ply, impulsive_fail, puzzle_rating,
+                 difficulty_bucket, user_lichess_rating, lichess_rating_diff)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, NULL)
+            RETURNING id
+            """,
+            (
+                user_id,
+                puzzle["puzzle_id"],
+                int(attempt["attempt_no"]),
+                first_sight,
+                solved,
+                elapsed_ms,
+                int(attempt["user_plies"]),
+                round(elapsed_ms / max(1, int(attempt["user_plies"])), 1),
+                impulsive,
+                puzzle.get("rating"),
+                puzzle.get("difficulty_bucket") or "normal",
+                user_rating,
+            ),
+        ).fetchone()
+
+    rating_diff = None
+    synced = False
+    if first_sight:
+        rounds = await lichess.report_puzzle_results(
+            str(puzzle.get("angle") or "mix"),
+            [
+                {
+                    "id": puzzle["puzzle_id"],
+                    "win": solved,
+                    "rated": True,
+                }
+            ],
+        )
+        for round_item in rounds:
+            if str(round_item.get("id")) == puzzle["puzzle_id"]:
+                rating_diff = round_item.get("ratingDiff")
+                synced = True
+                break
+        with db_session() as conn:
+            conn.execute(
+                """
+                UPDATE puzzle_srs
+                SET synced_to_lichess = %s, lichess_rating_diff = %s
+                WHERE user_id = %s AND puzzle_id = %s
+                """,
+                (synced, rating_diff, user_id, puzzle["puzzle_id"]),
+            )
+            conn.execute(
+                """
+                UPDATE puzzle_attempts
+                SET lichess_rating_diff = %s
+                WHERE id = %s
+                """,
+                (rating_diff, attempt_row["id"]),
+            )
+
+    ACTIVE_ATTEMPTS.pop(next((key for key, val in ACTIVE_ATTEMPTS.items() if val is attempt), ""), None)
+    return {
+        "puzzle_id": puzzle["puzzle_id"],
+        "solved": solved,
+        "first_sight": first_sight,
+        "attempt_no": int(attempt["attempt_no"]),
+        "elapsed_ms": elapsed_ms,
+        "target_ms": int(attempt["target_ms"]),
+        "fast_threshold_ms": int(attempt["fast_threshold_ms"]),
+        "is_fast": fast,
+        "rating": puzzle.get("rating"),
+        "themes": puzzle.get("themes") or [],
+        "solution_uci": puzzle["solution"],
+        "solution_san": _solution_san(puzzle["start_fen"], puzzle["solution"]),
+        "game_url": puzzle.get("game_url"),
+        "status": status,
+        "interval_days": interval_days,
+        "fast_streak": fast_streak,
+        "due_at": due_at,
+        "impulsive_fail": impulsive,
+        "synced_to_lichess": synced,
+        "lichess_rating_diff": rating_diff,
+        "start_fen": puzzle["start_fen"],
+        "pre_fen": puzzle["pre_fen"],
+        "user_color": puzzle["user_color"],
+    }
+
+
+async def submit_attempt_move(
+    user_id: str,
+    lichess: LichessClient,
+    puzzle_id: str,
+    attempt_token: str,
+    move_uci: str,
+) -> dict[str, Any]:
+    attempt = _attempt_for(user_id, puzzle_id, attempt_token)
+    puzzle = attempt["puzzle"]
+    solution: list[str] = puzzle["solution"]
+    board = chess.Board(ensure_full_fen(puzzle["start_fen"]))
+    # Replay already accepted user/opponent moves to establish the live board.
+    for accepted in solution[: attempt["index"]]:
+        _apply_move(board, accepted)
+    if turn_color(normalize_fen(board)) != puzzle["user_color"]:
+        raise ValueError("The puzzle is not waiting for your move.")
+    expected = solution[attempt["index"]]
+    if move_uci != expected:
+        _apply_move(board, move_uci)
+        elapsed_ms = int((time.monotonic() - attempt["started"]) * 1000)
+        result = await _finish_attempt(
+            user_id, lichess, attempt, solved=False, elapsed_ms=max(1, elapsed_ms)
+        )
+        result["played_uci"] = move_uci
+        result["expected_uci"] = expected
+        result["final_fen"] = normalize_fen(board)
+        return result
+
+    move = _apply_move(board, move_uci)
+    if move is None:
+        raise ValueError("Illegal puzzle move.")
+    attempt["index"] += 1
+    while attempt["index"] < len(solution):
+        opponent_uci = solution[attempt["index"]]
+        opponent_move = _apply_move(board, opponent_uci)
+        if opponent_move is None:
+            break
+        attempt["index"] += 1
+        if attempt["index"] >= len(solution):
+            break
+        break
+    if attempt["index"] >= len(solution):
+        elapsed_ms = int((time.monotonic() - attempt["started"]) * 1000)
+        result = await _finish_attempt(
+            user_id, lichess, attempt, solved=True, elapsed_ms=max(1, elapsed_ms)
+        )
+        result["final_fen"] = normalize_fen(board)
+        return result
+    return {
+        "puzzle_id": puzzle["puzzle_id"],
+        "solved": None,
+        "revealed": False,
+        "fen": normalize_fen(board),
+        "full_fen": ensure_full_fen(normalize_fen(board)),
+        "turn": puzzle["user_color"],
+        "first_sight": attempt["first_sight"],
+    }
+
+
+async def reveal_attempt(
+    user_id: str,
+    lichess: LichessClient,
+    puzzle_id: str,
+    attempt_token: str,
+) -> dict[str, Any]:
+    attempt = _attempt_for(user_id, puzzle_id, attempt_token)
+    elapsed_ms = int((time.monotonic() - attempt["started"]) * 1000)
+    return await _finish_attempt(
+        user_id, lichess, attempt, solved=False, elapsed_ms=max(1, elapsed_ms)
+    )
+
+
+def _rating_bucket(rating: int | None) -> str:
+    value = int(rating or 1500)
+    if value < 1200:
+        return "<1200"
+    if value < 1600:
+        return "1200-1599"
+    if value < 2000:
+        return "1600-1999"
+    if value < 2400:
+        return "2000-2399"
+    return "2400+"
+
+
+def speed_stats(user_id: str) -> dict[str, Any]:
+    now = datetime.now(timezone.utc)
+    since_28 = now - timedelta(days=28)
+    with db_session() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM puzzle_attempts
+            WHERE user_id = %s AND created_at >= %s
+            ORDER BY created_at ASC
+            """,
+            (user_id, since_28),
+        ).fetchall()
+        srs = conn.execute(
+            """
+            SELECT COUNT(*) AS enrolled,
+                   COUNT(*) FILTER (WHERE status = 'confirming') AS confirming,
+                   COUNT(*) FILTER (WHERE status = 'mastered') AS mastered,
+                   COUNT(*) FILTER (WHERE due_at <= now()) AS due
+            FROM puzzle_srs WHERE user_id = %s
+            """,
+            (user_id,),
+        ).fetchone()
+    buckets: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for row in rows:
+        buckets.setdefault(_rating_bucket(row["puzzle_rating"]), {"first": [], "repeat": []})[
+            "first" if row["is_first_sight"] else "repeat"
+        ].append(dict(row))
+
+    bands: list[dict[str, Any]] = []
+    for bucket in ["<1200", "1200-1599", "1600-1999", "2000-2399", "2400+"]:
+        group = buckets.get(bucket)
+        if not group or not group["first"]:
+            continue
+        first = group["first"]
+        repeat = group["repeat"]
+
+        def accuracy(items: list[dict[str, Any]]) -> float | None:
+            if not items:
+                return None
+            return round(100.0 * sum(1 for item in items if item["solved"]) / len(items), 1)
+
+        def avg_ms(items: list[dict[str, Any]]) -> float | None:
+            if not items:
+                return None
+            return round(sum(int(item["elapsed_ms"]) for item in items) / len(items), 1)
+
+        first_avg = avg_ms(first)
+        repeat_avg = avg_ms(repeat)
+        compression = (
+            round(100.0 * (1.0 - repeat_avg / first_avg), 1)
+            if first_avg and repeat_avg is not None
+            else None
+        )
+        bands.append(
+            {
+                "bucket": bucket,
+                "first_attempts": len(first),
+                "first_accuracy": accuracy(first),
+                "first_avg_ms": first_avg,
+                "repeat_attempts": len(repeat),
+                "repeat_accuracy": accuracy(repeat),
+                "repeat_avg_ms": repeat_avg,
+                "compression_pct": compression,
+            }
+        )
+
+    window_start = now - timedelta(days=14)
+    previous_start = now - timedelta(days=28)
+    last = [row for row in rows if row["created_at"] >= window_start]
+    previous = [row for row in rows if previous_start <= row["created_at"] < window_start]
+
+    def accuracy(items: list[dict[str, Any]]) -> float | None:
+        return round(100.0 * sum(1 for item in items if item["solved"]) / len(items), 1) if items else None
+
+    def avg(items: list[dict[str, Any]]) -> float | None:
+        return round(sum(int(item["elapsed_ms"]) for item in items) / len(items), 1) if items else None
+
+    last_acc = accuracy(last)
+    prev_acc = accuracy(previous)
+    last_avg = avg(last)
+    prev_avg = avg(previous)
+    impulsive = [row for row in last if row["impulsive_fail"]]
+    result = {
+        "generated_at": now,
+        "period_days": 14,
+        "bands": bands,
+        "deltas": {
+            "accuracy_pct": (
+                round(last_acc - prev_acc, 1)
+                if last_acc is not None and prev_acc is not None
+                else None
+            ),
+            "avg_ms": (
+                round(last_avg - prev_avg, 1)
+                if last_avg is not None and prev_avg is not None
+                else None
+            ),
+            "attempts": len(last) - len(previous),
+        },
+        "totals": {
+            "attempts_last_14": len(last),
+            "accuracy_last_14": last_acc,
+            "avg_ms_last_14": last_avg,
+            "first_sight_attempts": sum(1 for row in rows if row["is_first_sight"]),
+            "repeat_attempts": sum(1 for row in rows if not row["is_first_sight"]),
+            "impulsive_misses": len(impulsive),
+            "impulsive_rate": (
+                round(100.0 * len(impulsive) / len(last), 1) if last else None
+            ),
+            "enrolled": int(srs["enrolled"] or 0),
+            "confirming": int(srs["confirming"] or 0),
+            "mastered": int(srs["mastered"] or 0),
+            "due": int(srs["due"] or 0),
+        },
+    }
+    return result

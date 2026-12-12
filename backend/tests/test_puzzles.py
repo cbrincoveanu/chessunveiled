@@ -1,0 +1,287 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.chess_utils import START_NORM_FEN
+from app.db import db_session
+from app.lichess import LichessClient
+from app.main import app
+from app.puzzles import (
+    _select_pool_puzzle,
+    baseline_for,
+    speed_stats,
+    start_attempt,
+    submit_attempt_move,
+)
+
+
+class FakePuzzles:
+    def __init__(self):
+        self.reported: list[dict[str, Any]] = []
+        self.fetch_calls = 0
+
+    def get_cached_explorer(self, *args, **kwargs):
+        return None
+
+    async def get_explorer(self, *args, **kwargs):
+        return None, True
+
+    async def get_cloud_eval(self, *args, **kwargs):
+        return None
+
+    async def fetch_puzzle_batch(self, angle="mix", difficulty_bucket="normal", nb=30):
+        self.fetch_calls += 1
+        return [
+            {
+                "puzzle_id": "Fetched01",
+                "pre_fen": START_NORM_FEN,
+                "trigger_uci": None,
+                "start_fen": START_NORM_FEN,
+                "user_color": "white",
+                "solution": ["e2e4", "e7e5", "g1f3"],
+                "rating": 1510,
+                "plays": 100,
+                "themes": ["opening"],
+                "angle": angle,
+                "difficulty_bucket": difficulty_bucket,
+                "game_id": "g1",
+                "game_url": "https://lichess.org/g1",
+            }
+        ]
+
+    async def report_puzzle_results(self, angle, results):
+        self.reported.append({"angle": angle, "results": results})
+        return [
+            {"id": result["id"], "win": result["win"], "ratingDiff": 7}
+            for result in results
+        ]
+
+
+def _insert_puzzle(puzzle_id: str = "p1", solution=None, rating: int = 1500):
+    solution = solution or ["e2e4", "e7e5", "g1f3"]
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO puzzles
+                (puzzle_id, pre_fen, trigger_uci, start_fen, user_color,
+                 solution_json, rating, plays, themes_json, angle,
+                 difficulty_bucket, game_id, game_url)
+            VALUES (%s, %s, NULL, %s, 'white', %s, %s, 100, %s, 'mix',
+                    'normal', 'game1', 'https://lichess.org/game1')
+            """,
+            (
+                puzzle_id,
+                START_NORM_FEN,
+                START_NORM_FEN,
+                __import__("json").dumps(solution),
+                rating,
+                __import__("json").dumps(["opening", "fork"]),
+            ),
+        )
+
+
+def _set_due(user_id: str, puzzle_id: str, delta_days: int):
+    with db_session() as conn:
+        conn.execute(
+            "UPDATE puzzle_srs SET due_at = %s WHERE user_id = %s AND puzzle_id = %s",
+            (
+                datetime.now(timezone.utc) + timedelta(days=delta_days),
+                user_id,
+                puzzle_id,
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    _insert_puzzle()
+    started = await start_attempt(user["id"], fake)
+    assert started["hidden"]["timer"] is True
+    assert started["hidden"]["rating"] is True
+    assert "rating" not in started
+    assert "themes" not in started
+    token = started["attempt_token"]
+
+    first_leg = await submit_attempt_move(
+        user["id"], fake, "p1", token, "e2e4"
+    )
+    assert first_leg["solved"] is None
+    assert first_leg["fen"] == "rnbqkbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq -"
+    solved = await submit_attempt_move(user["id"], fake, "p1", token, "g1f3")
+    assert solved["solved"] is True
+    assert solved["first_sight"] is True
+    assert solved["rating"] == 1500
+    assert solved["themes"] == ["opening", "fork"]
+    assert solved["synced_to_lichess"] is True
+    assert solved["lichess_rating_diff"] == 7
+    assert solved["interval_days"] == 1
+    assert solved["fast_streak"] == 1
+    assert fake.reported[0]["results"][0]["rated"] is True
+
+    with db_session() as conn:
+        srs = conn.execute(
+            "SELECT * FROM puzzle_srs WHERE user_id = %s AND puzzle_id = 'p1'",
+            (user["id"],),
+        ).fetchone()
+        attempts = conn.execute("SELECT * FROM puzzle_attempts").fetchall()
+    assert srs["attempts"] == 1
+    assert srs["wins"] == 1
+    assert srs["fast_streak"] == 1
+    assert srs["status"] == "learning"
+    assert attempts[0]["is_first_sight"] is True
+    assert attempts[0]["lichess_rating_diff"] == 7
+
+    _set_due(user["id"], "p1", -1)
+    second = await start_attempt(user["id"], fake)
+    assert second["first_sight"] is False
+    await submit_attempt_move(
+        user["id"], fake, "p1", second["attempt_token"], "e2e4"
+    )
+    second_done = await submit_attempt_move(
+        user["id"], fake, "p1", second["attempt_token"], "g1f3"
+    )
+    assert second_done["status"] == "confirming"
+    assert second_done["interval_days"] == 3
+    assert second_done["fast_streak"] == 2
+    assert len(fake.reported) == 1  # only first-sight attempts are synced
+
+    _set_due(user["id"], "p1", -1)
+    third = await start_attempt(user["id"], fake)
+    await submit_attempt_move(
+        user["id"], fake, "p1", third["attempt_token"], "e2e4"
+    )
+    third_done = await submit_attempt_move(
+        user["id"], fake, "p1", third["attempt_token"], "g1f3"
+    )
+    assert third_done["status"] == "mastered"
+    assert third_done["interval_days"] == 45
+    assert len(fake.reported) == 1
+
+
+@pytest.mark.asyncio
+async def test_wrong_puzzle_reveals_metadata_and_flags_impulsive_fail(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    _insert_puzzle("p2")
+    started = await start_attempt(user["id"], fake)
+    result = await submit_attempt_move(
+        user["id"], fake, "p2", started["attempt_token"], "e2e3"
+    )
+    assert result["solved"] is False
+    assert result["expected_uci"] == "e2e4"
+    assert result["rating"] == 1500
+    assert result["themes"] == ["opening", "fork"]
+    assert result["elapsed_ms"] >= 1
+    assert result["impulsive_fail"] is True
+    assert result["solution_uci"] == ["e2e4", "e7e5", "g1f3"]
+
+    stats = speed_stats(user["id"])
+    assert stats["totals"]["attempts_last_14"] == 1
+    assert stats["totals"]["impulsive_misses"] == 1
+    assert stats["totals"]["impulsive_rate"] == 100.0
+    assert stats["bands"][0]["first_accuracy"] == 0.0
+
+
+@pytest.mark.asyncio
+async def test_puzzle_attempts_are_user_isolated(make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    fake = FakePuzzles()
+    _insert_puzzle()
+    started = await start_attempt(alice["id"], fake)
+    with pytest.raises(KeyError):
+        await submit_attempt_move(
+            bob["id"], fake, "p1", started["attempt_token"], "e2e4"
+        )
+
+
+@pytest.mark.asyncio
+async def test_shared_pool_replenishment_uses_global_cache_once(make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    fake = FakePuzzles()
+    first = await start_attempt(alice["id"], fake)
+    assert first["puzzle_id"] == "Fetched01"
+    assert fake.fetch_calls == 1
+    # Bob can reuse the shared global puzzle without another Lichess call.
+    second = await start_attempt(bob["id"], fake)
+    assert second["puzzle_id"] == "Fetched01"
+    assert fake.fetch_calls == 1
+    assert _select_pool_puzzle(alice["id"], 1500, "mix", "normal") is None
+
+
+def test_baseline_formula():
+    plies, baseline, fast_threshold = baseline_for(["e2e4", "e7e5", "g1f3"])
+    assert plies == 2
+    assert baseline == 14000
+    assert fast_threshold == 17500
+
+
+def test_lichess_fen_is_position_after_last_move():
+    client = LichessClient("token")
+    parsed = client._puzzle_from_item(
+        {
+            "puzzle": {
+                "id": "abc12345",
+                "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                "lastMove": "e2e4",
+                "solution": ["e7e5", "g1f3"],
+                "rating": 1400,
+                "themes": ["opening"],
+                "plays": 10,
+            },
+            "game": {"id": "game1"},
+        },
+        angle="mix",
+        difficulty_bucket="normal",
+    )
+    assert parsed is not None
+    assert parsed["start_fen"] == (
+        "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq -"
+    )
+    assert parsed["user_color"] == "black"
+    assert parsed["trigger_uci"] == "e2e4"
+    assert parsed["solution_json"] == ["e7e5", "g1f3"]
+
+
+def test_puzzle_api_hides_metadata_until_reveal(
+    make_user, session_cookie, csrf, monkeypatch
+):
+    import app.main as main_module
+
+    user = make_user("alice")
+    name, token = session_cookie(user["id"])
+    _insert_puzzle("api001")
+    fake = FakePuzzles()
+    monkeypatch.setattr(main_module, "_client", lambda _user: fake)
+
+    with TestClient(app) as client:
+        client.cookies.set(name, token)
+        started = client.post(
+            "/api/puzzles/start", headers=csrf, json={"angle": "mix", "difficulty": "normal"}
+        )
+        assert started.status_code == 200, started.text
+        payload = started.json()
+        assert payload["hidden"]["timer"] is True
+        assert "rating" not in payload
+        assert "themes" not in payload
+        assert "solution_uci" not in payload
+        wrong = client.post(
+            "/api/puzzles/api001/move",
+            headers=csrf,
+            json={"attempt_token": payload["attempt_token"], "move_uci": "e2e3"},
+        )
+        assert wrong.status_code == 200, wrong.text
+        revealed = wrong.json()
+        assert revealed["solved"] is False
+        assert revealed["rating"] == 1500
+        assert revealed["themes"] == ["opening", "fork"]
+        assert set(revealed["solution_uci"]) == {"e2e4", "e7e5", "g1f3"}
+
+
