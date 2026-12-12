@@ -1,0 +1,166 @@
+# Chess Unveiled — Product & Technical Specification
+
+**Project:** Chess Unveiled (`https://chessunveiled.com`)
+**License:** GPL-3.0-or-later
+**Status:** v1 multi-user implementation
+
+## 1. Product
+
+Chess Unveiled is a free-forever, open-source, multi-user chess training web app.
+Players sign in with Lichess (OAuth2 + PKCE), sync their Lichess Studies into a
+merged repertoire graph, drill openings against a realistic sparring partner,
+solve speed-gated rolling Woodpecker puzzles, and compare real games with their
+repertoire.
+
+### Primary navigation
+
+1. **Train** — repertoire sparring and longitudinal mastery statistics.
+2. **Puzzles** — speed-gated Woodpecker SRS plus first-sight transfer statistics.
+3. **Repertoire** — merged White/Black graph, Explorer, eval sidebar, conflict
+   inspector, and the integrated Gap Finder.
+4. **Games** — recent Lichess games, an OTB Lichess Study, or pasted PGN.
+
+Settings, sign-out, and account deletion live in the top-right user menu. The
+logged-out landing page explains the four workflows and offers one-click
+“Continue with Lichess”. The application is mobile-first with an unobtrusive
+footer, privacy/legal modal, GitHub link, and no trackers or ads.
+
+### Explicit v1 boundaries
+
+- No server-side Stockfish, no `chess.engine`, no Stockfish apt package.
+- Browser WASM Stockfish handles out-of-book sparring and evaluation on Cloud
+  Eval misses.
+- Only the Gap Finder analysis is retained. Rare Lines, Weak Move Finder,
+  Predictability, and the standalone Analyze tab are out of scope.
+
+## 2. Architecture
+
+- **Backend:** FastAPI, Python 3.12, python-chess, httpx, psycopg 3 pool,
+  Alembic, Fernet-encrypted Lichess tokens.
+- **Database:** PostgreSQL 17.
+- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS 4, Chessground,
+  chess.js, single-threaded lite Stockfish WASM in a Web Worker.
+- **Serving:** FastAPI serves the built SPA and all API routes on port 8000.
+- **Production:** Caddy 2 provides automatic HTTPS and reverse proxies to the
+  app container. GitHub Actions tests, builds, pushes to GHCR, and deploys the
+  exact commit SHA over SSH.
+
+## 3. Data model
+
+### User-owned tables (cascade from `users`)
+
+- `users` — lowercase-canonical Lichess ID, display username, encrypted token,
+  scopes, timestamps.
+- `sessions` — SHA-256 hash of the opaque cookie token, expiry.
+- `oauth_states` — one-time PKCE state + verifier, ten-minute TTL.
+- `user_settings` — JSONB settings, including the Lichess username and
+  browser-engine depth.
+- `studies` — `(user_id, study_id)`, independent per user, raw PGN and sync
+  metadata.
+- `chapters` — `(user_id, chapter_id)`, chapter metadata and start FEN.
+- `repertoire_moves` — `(user_id, color, from_fen, move_uci)`.
+- `repertoire_edge_sources` — per-chapter annotations, arrows, mainline flag,
+  ply.
+- `training_stats` — `(user_id, color, norm_fen)`.
+- `training_sessions` — completed sparring rounds.
+- `analysis_snapshots` — `(user_id, snapshot_key)`, Gap Finder results.
+- `puzzle_srs` — per-user rolling Woodpecker scheduling state.
+- `puzzle_attempts` — every server-timed puzzle attempt.
+
+### Shared cross-user caches (never removed with a user)
+
+- `puzzles` — global Lichess puzzle pool keyed by puzzle ID.
+- `explorer_cache` — canonical FEN + speed/rating response cache.
+- `eval_cache` — canonical FEN eval cache with `cloud` / `client_wasm` sources.
+
+All user-owned reads and writes include `user_id`. In-memory training sessions,
+puzzle attempts, and analysis jobs also store `user_id`; ownership is verified on
+every read, mutation, and poll.
+
+## 4. Canonical chess rules
+
+- `normalize_fen()` returns `board.epd()`: four fields with legal en-passant.
+  This is the sole key for graph nodes, caches, stats, and SRS lookups.
+- `ensure_full_fen()` adds `0 1` to four-field keys when python-chess needs a
+  complete FEN.
+- `parse_lichess_uci()` maps king-takes-rook castling (`e1h1` → `e1g1`) before
+  legality checks.
+- Repertoire rebuilds are destructive only for the requesting user's graph;
+  caches, training statistics, sessions, and snapshots survive syncs.
+
+## 5. Authentication and security
+
+- Login creates a cryptographic state, 64-byte verifier, S256 challenge, and
+  redirects to `https://lichess.org/oauth`.
+- Scopes: `study:read puzzle:read puzzle:write`.
+- Callback consumes state exactly once, exchanges the code, fetches the account,
+  encrypts the access token with Fernet derived from `SECRET_KEY`, upserts the
+  user, seeds settings, and sets an opaque HttpOnly, SameSite=Lax cookie.
+  `Secure` is enabled when `PUBLIC_BASE_URL` is HTTPS.
+- Sessions expire after 90 days.
+- State-changing `/api/*` requests require `X-Requested-With: ChessUnveiled` or
+  an `Origin` equal to `PUBLIC_BASE_URL`.
+- Logout revokes the Lichess token best-effort. Account deletion revokes the
+  token, deletes the user (cascading all user data), and leaves shared caches.
+- Every Explorer and puzzle-batch call uses the requesting user's decrypted
+  token. Tokens are never logged or returned to the browser.
+
+## 6. Repertoire and training
+
+- Study PGNs are parsed into chapter metadata and every variation edge.
+- Edges merge by canonical FEN, preserving comments and `%cal`/`%csl` shapes
+  and chapter links. Conflicts are positions where the user has more than one
+  prepared move.
+- Sparring samples opponent moves by Explorer frequency. “Rusty” mode weights
+  branches containing missed or stale user positions.
+- Out-of-book opponent moves use Explorer while the sample is healthy. Otherwise
+  the move endpoint returns `awaiting_client_opponent_move: true`; the browser
+  engine plays an Elo-limited move and submits it to
+  `POST /api/training/{id}/opponent-move`.
+- Review is Cloud-first: `prepare-review` returns cached/cloud evals and missing
+  FENs. The browser evaluates missing FENs, contributes them, and then requests
+  `finish`, which calculates CPLs, tags, verdict, and persists the round.
+- The Stats panel exposes a daily streak, 14-day activity, five position tiers
+  (`unseen`, `learning`, `rusty`, `problematic`, `mastered`), chapter coverage,
+  trouble spots, and recent rounds.
+
+## 7. Eval cache safety
+
+1. Backend cache lookup → Lichess Cloud Eval → browser fallback.
+2. `POST /api/eval/cache-batch` returns cached/cloud evals and missing FENs.
+3. `POST /api/eval/contribute` accepts at most 60 positions.
+4. `normalize_fen()` validates every FEN; `best_move_uci` must be legal unless
+   the position is terminal; `cp` is clamped to ±10000; `mate` to ±100; depth
+   must be 12–30.
+5. `client_wasm` can never overwrite `cloud`; it may insert or replace an
+   existing `client_wasm` row only at a strictly greater depth.
+
+## 8. Speed-Gated Rolling Woodpecker
+
+- On start, an attempt is recorded server-side with the puzzle’s user-move count.
+- Default target: `8000 + 3000 * user_plies` milliseconds; fast threshold is
+  125% of target.
+- Timer, rating, themes, and solution are hidden until the attempt is revealed.
+- A correct fast solve increments `fast_streak`. Two consecutive fast solves move
+  the puzzle to a three-day confirmation interval. A fast correct confirmation
+  graduates it to a 45-day interval. Slow correct answers return in one day and
+  reset the fast streak; failures return the next day.
+- Recipes are “rolling”: repeated cycles retain best/last time and recompute the
+  adaptive target.
+- First-sight attempts are reported to Lichess with the user’s own token, and the
+  rating difference is stored. Subsequent attempts are local repetition.
+- Pool replenishment first reuses global puzzles near the user’s rating and not
+  already enrolled, then fetches a personalized Lichess batch and inserts with
+  `ON CONFLICT (puzzle_id) DO NOTHING`.
+- Speed Stats aggregates first-sight versus repeat performance by rating band,
+  compares the last 14 days with the preceding 14, and flags impulsive misses.
+
+## 9. Deployment
+
+- `Dockerfile`: Node 22 build stage copies the lite single-threaded WASM engine
+  and builds the SPA; Python 3.12 runtime runs as non-root `appuser`.
+- `entrypoint.sh`: `alembic upgrade head && exec uvicorn ...`.
+- `docker-compose.yml`: local Postgres 17 + app on port 8000.
+- `docker-compose.prod.yml`: Caddy, app image, and internal-only Postgres.
+- `.github/workflows/deploy.yml`: PostgreSQL 17 service, Alembic, backend tests,
+  frontend tests/build, multi-arch image push, SSH deploy, health polling.
