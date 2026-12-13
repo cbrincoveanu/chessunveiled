@@ -129,6 +129,8 @@ def _select_pool_puzzle(
 def _store_puzzles(puzzles: list[dict[str, Any]]) -> None:
     with db_session() as conn:
         for puzzle in puzzles:
+            solution = puzzle.get("solution") or puzzle.get("solution_json") or []
+            themes = puzzle.get("themes") or puzzle.get("themes_json") or []
             conn.execute(
                 """
                 INSERT INTO puzzles
@@ -144,14 +146,14 @@ def _store_puzzles(puzzles: list[dict[str, Any]]) -> None:
                     puzzle["trigger_uci"],
                     puzzle["start_fen"],
                     puzzle["user_color"],
-                    Jsonb(puzzle["solution"]),
-                    puzzle["rating"],
-                    puzzle["plays"],
-                    Jsonb(puzzle["themes"]),
-                    puzzle["angle"],
-                    puzzle["difficulty_bucket"],
-                    puzzle["game_id"],
-                    puzzle["game_url"],
+                    Jsonb(solution),
+                    puzzle.get("rating"),
+                    puzzle.get("plays", 0),
+                    Jsonb(themes),
+                    puzzle.get("angle") or "mix",
+                    puzzle.get("difficulty_bucket") or "normal",
+                    puzzle.get("game_id"),
+                    puzzle.get("game_url"),
                 ),
             )
 

@@ -12,6 +12,7 @@ from app.lichess import LichessClient
 from app.main import app
 from app.puzzles import (
     _select_pool_puzzle,
+    _store_puzzles,
     baseline_for,
     speed_stats,
     start_attempt,
@@ -248,6 +249,37 @@ def test_lichess_fen_is_position_after_last_move():
     assert parsed["user_color"] == "black"
     assert parsed["trigger_uci"] == "e2e4"
     assert parsed["solution_json"] == ["e7e5", "g1f3"]
+
+
+def test_store_real_lichess_parser_output_uses_solution_json():
+    client = LichessClient("token")
+    parsed = client._puzzle_from_item(
+        {
+            "puzzle": {
+                "id": "api12345",
+                "fen": "rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1",
+                "lastMove": "e2e4",
+                "solution": ["e7e5", "g1f3"],
+                "rating": 1420,
+                "themes": ["opening"],
+                "plays": 55,
+            },
+            "game": {"id": "game2"},
+        },
+        angle="mix",
+        difficulty_bucket="normal",
+    )
+    assert parsed is not None
+    _store_puzzles([parsed])
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT * FROM puzzles WHERE puzzle_id = 'api12345'"
+        ).fetchone()
+    assert row is not None
+    assert row["solution_json"] == ["e7e5", "g1f3"]
+    assert row["themes_json"] == ["opening"]
+    assert row["rating"] == 1420
+
 
 
 def test_puzzle_api_hides_metadata_until_reveal(
