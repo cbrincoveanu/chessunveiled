@@ -103,31 +103,33 @@ def _get_user_puzzle_rating(user_id: str) -> int:
 
 
 def _select_pool_puzzle(
-    user_id: str, user_rating: int, angle: str, difficulty_bucket: str
+    user_id: str,
+    user_rating: int,
+    angle: str,
+    difficulty_bucket: str | None,
 ) -> dict[str, Any] | None:
+    bucket_sql = ""
+    params: list[Any] = [user_id, angle]
+    if difficulty_bucket in ("easier", "normal", "harder"):
+        bucket_sql = "AND p.difficulty_bucket = %s"
+        params.append(difficulty_bucket)
+    params.extend([user_rating - 250, user_rating + 250, user_rating])
     with db_session() as conn:
         row = conn.execute(
-            """
+            f"""
             SELECT p.*, s.attempts AS srs_attempts
             FROM puzzles p
             LEFT JOIN puzzle_srs s
               ON s.user_id = %s AND s.puzzle_id = p.puzzle_id
             WHERE s.puzzle_id IS NULL
               AND p.angle = %s
-              AND p.difficulty_bucket = %s
+              {bucket_sql}
               AND p.rating IS NOT NULL
               AND p.rating BETWEEN %s AND %s
             ORDER BY abs(p.rating - %s) ASC, p.created_at DESC
             LIMIT 12
             """,
-            (
-                user_id,
-                angle,
-                difficulty_bucket,
-                user_rating - 250,
-                user_rating + 250,
-                user_rating,
-            ),
+            params,
         ).fetchone()
     return dict(row) if row else None
 
@@ -213,20 +215,24 @@ async def _ensure_pool(
 ) -> bool:
     """Enroll a global or freshly-fetched puzzle. Returns True when one is ready."""
     user_rating = _get_user_puzzle_rating(user_id)
-    candidate = _select_pool_puzzle(user_id, user_rating, angle, difficulty_bucket)
+    pool_filter = None if difficulty_bucket == "mixed" else difficulty_bucket
+    candidate = _select_pool_puzzle(user_id, user_rating, angle, pool_filter)
     if candidate is not None:
         with db_session() as conn:
             _enroll(conn, user_id, _puzzle_dict(candidate))
         return True
 
-    fetched = await lichess.fetch_puzzle_batch(
-        angle, difficulty_bucket, nb=30
+    fetch_bucket = (
+        random.choice(["easier", "normal", "harder"])
+        if difficulty_bucket == "mixed"
+        else difficulty_bucket
     )
+    fetched = await lichess.fetch_puzzle_batch(angle, fetch_bucket, nb=30)
     if not fetched:
         return False
     _store_puzzles(fetched)
     # Take a near-rating puzzle from the freshly stored batch.
-    candidate = _select_pool_puzzle(user_id, user_rating, angle, difficulty_bucket)
+    candidate = _select_pool_puzzle(user_id, user_rating, angle, pool_filter)
     if candidate is None:
         candidate = min(
             fetched,
@@ -262,11 +268,6 @@ async def start_attempt(
     _purge_invalid_pool()
     settings = load_settings(user_id)
     selected_angle = angle or str(settings.get("puzzle_angle") or "mix")
-    selected_difficulty = (
-        random.choice(["easier", "normal", "harder"])
-        if difficulty_bucket == "mixed"
-        else difficulty_bucket
-    )
     with db_session() as conn:
         due = conn.execute(
             """
@@ -282,7 +283,7 @@ async def start_attempt(
             (user_id, selected_angle, selected_angle),
         ).fetchone()
     if due is None:
-        if not await _ensure_pool(user_id, lichess, selected_angle, selected_difficulty):
+        if not await _ensure_pool(user_id, lichess, selected_angle, difficulty_bucket):
             raise ValueError(
                 "No puzzles available. Reconnect Lichess or try another angle."
             )

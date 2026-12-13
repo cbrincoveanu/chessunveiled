@@ -34,7 +34,7 @@ from app.db import (
 )
 from app.eval_cache import contribute_evals, lookup_batch, lookup_eval
 from app.game_check import check_game_pgn, check_multi_game_pgn
-from app.lichess import LichessClient
+from app.lichess import LichessClient, LichessRateLimitError
 from app.puzzles import (
     reveal_attempt,
     speed_stats,
@@ -719,6 +719,8 @@ async def api_puzzle_start(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except LichessRateLimitError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
 
 
 @app.post("/api/puzzles/{puzzle_id}/move")

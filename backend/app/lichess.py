@@ -23,6 +23,13 @@ from app.chess_utils import (
 from app.db import db_session
 
 USER_AGENT = "ChessUnveiled/1.0 (+https://chessunveiled.com)"
+
+
+class LichessRateLimitError(RuntimeError):
+    def __init__(self, retry_after: int | None = None) -> None:
+        self.retry_after = retry_after
+        wait = f" Try again in about {retry_after} seconds." if retry_after else " Try again shortly."
+        super().__init__(f"Lichess is rate-limiting puzzle requests.{wait}")
 DIFFICULTY_BY_BUCKET = {
     "easier": "easier",
     "normal": "normal",
@@ -436,6 +443,17 @@ class LichessClient:
         )
         async with httpx.AsyncClient(timeout=25.0) as client:
             resp = await client.get(url, headers=self._auth_headers("application/json"))
+            if resp.status_code == 429:
+                retry_after: int | None = None
+                try:
+                    retry_after = int(float(resp.headers.get("Retry-After", "")))
+                except ValueError:
+                    retry_after = None
+                raise LichessRateLimitError(retry_after)
+            if resp.status_code in (401, 403):
+                raise PermissionError(
+                    "Lichess rejected the puzzle request. Reconnect your Lichess account."
+                )
             resp.raise_for_status()
             raw = resp.json()
         puzzles = []

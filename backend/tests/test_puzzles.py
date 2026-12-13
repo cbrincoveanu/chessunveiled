@@ -232,6 +232,41 @@ async def test_mixed_difficulty_samples_one_of_three_buckets(make_user, monkeypa
     assert fake.fetched_buckets[-1] == "harder"
 
 
+@pytest.mark.asyncio
+async def test_mixed_difficulty_reuses_any_pool_bucket(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    _insert_puzzle("poolmixed", rating=1500)
+    started = await start_attempt(user["id"], fake, difficulty_bucket="mixed")
+    assert started["puzzle_id"] == "poolmixed"
+    assert fake.fetch_calls == 0
+
+
+def test_puzzle_rate_limit_returns_429(
+    make_user, session_cookie, csrf, monkeypatch
+):
+    import app.main as main_module
+    from app.lichess import LichessRateLimitError
+
+    user = make_user("alice")
+    name, token = session_cookie(user["id"])
+    _insert_puzzle("rate01")
+
+    async def rate_limited(*args, **kwargs):
+        raise LichessRateLimitError(15)
+
+    monkeypatch.setattr(main_module, "start_attempt", rate_limited)
+    with TestClient(app) as client:
+        client.cookies.set(name, token)
+        response = client.post(
+            "/api/puzzles/start",
+            headers=csrf,
+            json={"angle": "mix", "difficulty": "mixed"},
+        )
+    assert response.status_code == 429
+    assert "rate-limiting" in response.json()["detail"]
+
+
 def test_baseline_formula():
     plies, baseline, fast_threshold = baseline_for(["e2e4", "e7e5", "g1f3"])
     assert plies == 2
