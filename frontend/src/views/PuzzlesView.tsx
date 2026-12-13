@@ -17,6 +17,7 @@ import { api } from "../api";
 import { ChessBoard } from "../components/ChessBoard";
 import type {
   Color,
+  PuzzleDifficulty,
   PuzzleProgress,
   PuzzleResult,
   PuzzleSpeedStats,
@@ -53,7 +54,7 @@ function fullFen(fen: string): string {
 export function PuzzlesView() {
   const [subTab, setSubTab] = useState<"puzzles" | "stats">("puzzles");
   const [angle, setAngle] = useState("mix");
-  const [difficulty, setDifficulty] = useState<"easier" | "normal" | "harder">("normal");
+  const [difficulty, setDifficulty] = useState<PuzzleDifficulty>("mixed");
   const [attempt, setAttempt] = useState<PuzzleStart | null>(null);
   const [result, setResult] = useState<PuzzleResult | null>(null);
   const [fen, setFen] = useState<string | null>(null);
@@ -339,10 +340,11 @@ export function PuzzlesView() {
                     value={difficulty}
                     disabled={Boolean(attempt)}
                     onChange={(event) =>
-                      setDifficulty(event.target.value as "easier" | "normal" | "harder")
+                      setDifficulty(event.target.value as PuzzleDifficulty)
                     }
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 disabled:opacity-50"
                   >
+                    <option value="mixed">Mixed (33% each)</option>
                     <option value="easier">Easier</option>
                     <option value="normal">Normal</option>
                     <option value="harder">Harder</option>

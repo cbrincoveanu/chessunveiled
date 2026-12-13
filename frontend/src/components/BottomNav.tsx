@@ -1,5 +1,4 @@
 import {
-  BookOpen,
   FileSearch,
   Puzzle,
   Swords,
@@ -17,10 +16,9 @@ interface TopHeaderProps {
 }
 
 const ITEMS: Array<{ id: NavTab; label: string; icon: typeof Swords }> = [
-  { id: "train", label: "Train", icon: Swords },
-  { id: "puzzles", label: "Puzzles", icon: Puzzle },
-  { id: "repertoire", label: "Repertoire", icon: BookOpen },
-  { id: "games", label: "Games", icon: FileSearch },
+  { id: "puzzles", label: "Tactics", icon: Puzzle },
+  { id: "train", label: "Openings", icon: Swords },
+  { id: "games", label: "Analysis", icon: FileSearch },
 ];
 
 export function TopHeader({
@@ -35,7 +33,7 @@ export function TopHeader({
     <header className="sticky top-0 z-40 bg-[#111820]/95 backdrop-blur border-b border-slate-800">
       <div className="max-w-6xl mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
         <button
-          onClick={() => onChange("train")}
+          onClick={() => onChange("puzzles")}
           className="flex items-center gap-2.5 shrink-0"
           aria-label="Chess Unveiled home"
         >
@@ -63,7 +61,7 @@ export function TopHeader({
               >
                 <Icon className="w-4 h-4" />
                 <span>{item.label}</span>
-                {item.id === "repertoire" && conflictCount > 0 && (
+                {item.id === "train" && conflictCount > 0 && (
                   <span className="ml-0.5 px-1.5 rounded-full text-[10px] font-bold bg-rose-500 text-white">
                     {conflictCount}
                   </span>
@@ -105,7 +103,7 @@ export function BottomNav({
 }) {
   return (
     <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#111820]/95 backdrop-blur border-t border-slate-800 safe-bottom">
-      <div className="grid grid-cols-4 h-15">
+      <div className="grid grid-cols-3 h-15">
         {ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = active === item.id;
@@ -119,7 +117,7 @@ export function BottomNav({
             >
               <div className="relative">
                 <Icon className="w-5 h-5" />
-                {item.id === "repertoire" && conflictCount > 0 && (
+                {item.id === "train" && conflictCount > 0 && (
                   <span className="absolute -top-1.5 -right-2.5 min-w-4 h-4 px-1 rounded-full text-[10px] font-bold bg-rose-500 text-white flex items-center justify-center">
                     {conflictCount}
                   </span>

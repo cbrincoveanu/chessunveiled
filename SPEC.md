@@ -14,11 +14,11 @@ repertoire.
 
 ### Primary navigation
 
-1. **Train** — repertoire sparring and longitudinal mastery statistics.
-2. **Puzzles** — speed-gated Woodpecker SRS plus first-sight transfer statistics.
-3. **Repertoire** — merged White/Black graph, Explorer, eval sidebar, conflict
-   inspector, and the integrated Gap Finder.
-4. **Games** — recent Lichess games, an OTB Lichess Study, or pasted PGN.
+1. **Tactics** — speed-gated Woodpecker SRS, mixed-difficulty sampling, and
+   first-sight transfer statistics.
+2. **Openings** — Sparring, Overview (merged White/Black graph, Explorer, eval
+   sidebar, conflict inspector, integrated Gap Finder), and Stats & Mastery.
+3. **Analysis** — recent Lichess games, an OTB Lichess Study, or pasted PGN.
 
 Settings, sign-out, and account deletion live in the top-right user menu. The
 logged-out landing page explains the four workflows and offers one-click

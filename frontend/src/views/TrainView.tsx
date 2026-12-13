@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import {
+  BookOpen,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -22,6 +23,7 @@ import { api } from "../api";
 import { ChessBoard } from "../components/ChessBoard";
 import { EvalBar } from "../components/EvalBar";
 import { StatsPanel } from "../components/StatsPanel";
+import { RepertoireView } from "./RepertoireView";
 import { evaluateAndContribute } from "../engine/evalFlow";
 import { getBrowserEngine } from "../engine/browserEngine";
 import type {
@@ -38,8 +40,6 @@ interface TrainViewProps {
   studies: StudyInfo[];
   summary: RepertoireSummary | null;
   settings: SettingsData | null;
-  initialScope?: { color: Color; startFen?: string | null; studyId?: string | null } | null;
-  onClearInitialScope?: () => void;
   onOpenSettings: () => void;
 }
 
@@ -49,20 +49,17 @@ export function TrainView({
   studies,
   summary,
   settings,
-  initialScope,
-  onClearInitialScope,
   onOpenSettings,
 }: TrainViewProps) {
   const defaultColor: Color = useMemo(() => {
-    if (initialScope?.color) return initialScope.color;
     if (summary) {
       if (summary.black.total_edges > 0 && summary.white.total_edges === 0) return "black";
       if (summary.white.total_edges > 0 && summary.black.total_edges === 0) return "white";
     }
     return "black";
-  }, [initialScope?.color, summary]);
+  }, [summary]);
 
-  const [trainTab, setTrainTab] = useState<"sparring" | "stats">("sparring");
+  const [trainTab, setTrainTab] = useState<"sparring" | "overview" | "stats">("sparring");
   const [quickStats, setQuickStats] = useState<{
     mastery_pct: number;
     daily_streak: number;
@@ -121,31 +118,13 @@ export function TrainView({
 
   // Sync default color when summary first loads and no session exists
   useEffect(() => {
-    if (!session && !initialScope && summary) {
+    if (!session && summary) {
       if (summary[color].total_edges === 0) {
         const other: Color = color === "white" ? "black" : "white";
         if (summary[other].total_edges > 0) setColor(other);
       }
     }
   }, [summary]);
-
-  // Handle deep link from RepertoireView ("Train from here")
-  useEffect(() => {
-    if (initialScope) {
-      setTrainTab("sparring");
-      setColor(initialScope.color);
-      setStudyId(initialScope.studyId ?? "");
-      setChapterId("");
-      setCustomStartFen(initialScope.startFen ?? null);
-      void startNewSession({
-        color: initialScope.color,
-        studyId: initialScope.studyId ?? "",
-        chapterId: "",
-        startFen: initialScope.startFen ?? null,
-      });
-      onClearInitialScope?.();
-    }
-  }, [initialScope]);
 
   const studiesForColor = useMemo(
     () =>
@@ -387,7 +366,7 @@ export function TrainView({
         </div>
       )}
 
-      {/* Top Sub-Mode Switcher: Sparring vs Stats & Mastery */}
+      {/* Openings sub-sections: Sparring, Overview, Stats & Mastery */}
       <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
         <div className="inline-flex rounded-xl bg-[#161d26] border border-slate-800 p-1">
           <button
@@ -400,6 +379,17 @@ export function TrainView({
           >
             <Swords className="w-3.5 h-3.5" />
             <span>Sparring</span>
+          </button>
+          <button
+            onClick={() => setTrainTab("overview")}
+            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+              trainTab === "overview"
+                ? "bg-emerald-500/20 text-emerald-300"
+                : "text-slate-400 hover:text-slate-200"
+            }`}
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Overview</span>
           </button>
           <button
             onClick={() => setTrainTab("stats")}
@@ -437,7 +427,27 @@ export function TrainView({
         )}
       </div>
 
-      {trainTab === "stats" ? (
+      {trainTab === "overview" ? (
+        <RepertoireView
+          studies={studies}
+          summary={summary}
+          settings={settings}
+          embedded
+          onTrainFromPosition={(nextColor, startFen, nextStudyId) => {
+            setColor(nextColor);
+            setStudyId(nextStudyId ?? "");
+            setChapterId("");
+            setCustomStartFen(startFen);
+            setTrainTab("sparring");
+            void startNewSession({
+              color: nextColor,
+              studyId: nextStudyId ?? "",
+              chapterId: "",
+              startFen,
+            });
+          }}
+        />
+      ) : trainTab === "stats" ? (
         <StatsPanel
           color={color}
           onColorChange={setColor}

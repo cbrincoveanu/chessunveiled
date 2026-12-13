@@ -1,6 +1,8 @@
 export type Color = "white" | "black";
 
-export type NavTab = "train" | "puzzles" | "repertoire" | "games";
+export type PuzzleDifficulty = "mixed" | "easier" | "normal" | "harder";
+
+export type NavTab = "train" | "puzzles" | "games";
 
 export interface AuthUser {
   id: string;

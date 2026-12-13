@@ -14,6 +14,7 @@ import type {
   ImportableStudy,
   MetaInfo,
   PositionDetail,
+  PuzzleDifficulty,
   PuzzleProgress,
   PuzzleResult,
   PuzzleSpeedStats,
@@ -293,7 +294,7 @@ export const api = {
 
   startPuzzle: (payload: {
     angle?: string | null;
-    difficulty?: "easier" | "normal" | "harder";
+    difficulty?: PuzzleDifficulty;
   }) => request<PuzzleStart>("/api/puzzles/start", body(payload)),
 
   puzzleMove: (puzzleId: string, attemptToken: string, move_uci: string) =>

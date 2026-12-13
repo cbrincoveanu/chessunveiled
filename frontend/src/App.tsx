@@ -6,7 +6,6 @@ import { ProfileDrawer } from "./components/ProfileDrawer";
 import { PrivacyModal, SiteFooter } from "./components/SiteFooter";
 import type {
   AuthState,
-  Color,
   MetaInfo,
   NavTab,
   RepertoireSummary,
@@ -16,23 +15,17 @@ import type {
 import { GameCheckView } from "./views/GameCheckView";
 import { LandingView } from "./views/LandingView";
 import { PuzzlesView } from "./views/PuzzlesView";
-import { RepertoireView } from "./views/RepertoireView";
 import { TrainView } from "./views/TrainView";
 
 export function App() {
   const [auth, setAuth] = useState<AuthState | null>(null);
   const [meta, setMeta] = useState<MetaInfo | null>(null);
-  const [tab, setTab] = useState<NavTab>("train");
+  const [tab, setTab] = useState<NavTab>("puzzles");
   const [studies, setStudies] = useState<StudyInfo[]>([]);
   const [summary, setSummary] = useState<RepertoireSummary | null>(null);
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
-  const [trainScope, setTrainScope] = useState<{
-    color: Color;
-    startFen?: string | null;
-    studyId?: string | null;
-  } | null>(null);
 
   const refreshAll = useCallback(async () => {
     const [studyResponse, settingsResponse] = await Promise.all([
@@ -79,7 +72,7 @@ export function App() {
     setStudies([]);
     setSummary(null);
     setSettings(null);
-    setTab("train");
+    setTab("puzzles");
   };
 
   const changeTab = (next: NavTab) => {
@@ -126,26 +119,13 @@ export function App() {
       />
 
       <main className="flex-1">
+        {tab === "puzzles" && <PuzzlesView />}
         {tab === "train" && (
           <TrainView
             studies={studies}
             summary={summary}
             settings={settings}
-            initialScope={trainScope}
-            onClearInitialScope={() => setTrainScope(null)}
             onOpenSettings={() => setProfileOpen(true)}
-          />
-        )}
-        {tab === "puzzles" && <PuzzlesView />}
-        {tab === "repertoire" && (
-          <RepertoireView
-            studies={studies}
-            summary={summary}
-            settings={settings}
-            onTrainFromPosition={(color, startFen, studyId) => {
-              setTrainScope({ color, startFen, studyId });
-              changeTab("train");
-            }}
           />
         )}
         {tab === "games" && <GameCheckView settings={settings} />}

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+import random
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -255,12 +256,17 @@ async def start_attempt(
     lichess: LichessClient,
     *,
     angle: str | None = None,
-    difficulty_bucket: str = "normal",
+    difficulty_bucket: str = "mixed",
 ) -> dict[str, Any]:
     _prune_active_attempts()
     _purge_invalid_pool()
     settings = load_settings(user_id)
     selected_angle = angle or str(settings.get("puzzle_angle") or "mix")
+    selected_difficulty = (
+        random.choice(["easier", "normal", "harder"])
+        if difficulty_bucket == "mixed"
+        else difficulty_bucket
+    )
     with db_session() as conn:
         due = conn.execute(
             """
@@ -276,7 +282,7 @@ async def start_attempt(
             (user_id, selected_angle, selected_angle),
         ).fetchone()
     if due is None:
-        if not await _ensure_pool(user_id, lichess, selected_angle, difficulty_bucket):
+        if not await _ensure_pool(user_id, lichess, selected_angle, selected_difficulty):
             raise ValueError(
                 "No puzzles available. Reconnect Lichess or try another angle."
             )

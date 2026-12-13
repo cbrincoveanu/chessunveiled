@@ -25,6 +25,7 @@ class FakePuzzles:
     def __init__(self):
         self.reported: list[dict[str, Any]] = []
         self.fetch_calls = 0
+        self.fetched_buckets: list[str] = []
 
     def get_cached_explorer(self, *args, **kwargs):
         return None
@@ -37,6 +38,7 @@ class FakePuzzles:
 
     async def fetch_puzzle_batch(self, angle="mix", difficulty_bucket="normal", nb=30):
         self.fetch_calls += 1
+        self.fetched_buckets.append(difficulty_bucket)
         return [
             {
                 "puzzle_id": "Fetched01",
@@ -103,7 +105,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
     user = make_user("alice")
     fake = FakePuzzles()
     _insert_puzzle()
-    started = await start_attempt(user["id"], fake)
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
     assert started["hidden"]["timer"] is True
     assert started["hidden"]["rating"] is True
     assert "rating" not in started
@@ -140,7 +142,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
     assert attempts[0]["lichess_rating_diff"] == 7
 
     _set_due(user["id"], "p1", -1)
-    second = await start_attempt(user["id"], fake)
+    second = await start_attempt(user["id"], fake, difficulty_bucket="normal")
     assert second["first_sight"] is False
     await submit_attempt_move(
         user["id"], fake, "p1", second["attempt_token"], "e2e4"
@@ -154,7 +156,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
     assert len(fake.reported) == 1  # only first-sight attempts are synced
 
     _set_due(user["id"], "p1", -1)
-    third = await start_attempt(user["id"], fake)
+    third = await start_attempt(user["id"], fake, difficulty_bucket="normal")
     await submit_attempt_move(
         user["id"], fake, "p1", third["attempt_token"], "e2e4"
     )
@@ -171,7 +173,7 @@ async def test_wrong_puzzle_reveals_metadata_and_flags_impulsive_fail(make_user)
     user = make_user("alice")
     fake = FakePuzzles()
     _insert_puzzle("p2")
-    started = await start_attempt(user["id"], fake)
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
     result = await submit_attempt_move(
         user["id"], fake, "p2", started["attempt_token"], "e2e3"
     )
@@ -196,7 +198,7 @@ async def test_puzzle_attempts_are_user_isolated(make_user):
     bob = make_user("bob")
     fake = FakePuzzles()
     _insert_puzzle()
-    started = await start_attempt(alice["id"], fake)
+    started = await start_attempt(alice["id"], fake, difficulty_bucket="normal")
     with pytest.raises(KeyError):
         await submit_attempt_move(
             bob["id"], fake, "p1", started["attempt_token"], "e2e4"
@@ -208,14 +210,26 @@ async def test_shared_pool_replenishment_uses_global_cache_once(make_user):
     alice = make_user("alice")
     bob = make_user("bob")
     fake = FakePuzzles()
-    first = await start_attempt(alice["id"], fake)
+    first = await start_attempt(alice["id"], fake, difficulty_bucket="normal")
     assert first["puzzle_id"] == "Fetched01"
     assert fake.fetch_calls == 1
     # Bob can reuse the shared global puzzle without another Lichess call.
-    second = await start_attempt(bob["id"], fake)
+    second = await start_attempt(bob["id"], fake, difficulty_bucket="normal")
     assert second["puzzle_id"] == "Fetched01"
     assert fake.fetch_calls == 1
     assert _select_pool_puzzle(alice["id"], 1500, "mix", "normal") is None
+
+
+@pytest.mark.asyncio
+async def test_mixed_difficulty_samples_one_of_three_buckets(make_user, monkeypatch):
+    import app.puzzles as puzzle_module
+
+    user = make_user("alice")
+    fake = FakePuzzles()
+    monkeypatch.setattr(puzzle_module.random, "choice", lambda values: "harder")
+    started = await start_attempt(user["id"], fake, difficulty_bucket="mixed")
+    assert started["puzzle_id"] == "Fetched01"
+    assert fake.fetched_buckets[-1] == "harder"
 
 
 def test_baseline_formula():

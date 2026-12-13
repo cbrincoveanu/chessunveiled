@@ -12,23 +12,23 @@ import type { MetaInfo } from "../types";
 
 const FEATURES = [
   {
+    icon: Puzzle,
+    title: "Speed-Gated tactics",
+    body: "Rolling Woodpecker cycles with a hidden clock and mixed-difficulty sampling. Two fast solves start a three-day confirmation, then graduate to a 45-day interval.",
+  },
+  {
     icon: Swords,
-    title: "Spar with your studies",
+    title: "Spar with your openings",
     body: "Your Lichess Studies become a living repertoire. The opponent samples realistic moves, follows your lines, and keeps going out of book.",
   },
   {
-    icon: Puzzle,
-    title: "Speed-Gated Woodpecker",
-    body: "Rolling puzzle cycles with a hidden clock. Two fast solves start a three-day confirmation, then graduate to a 45-day interval.",
-  },
-  {
     icon: BookOpen,
-    title: "One merged repertoire",
-    body: "White and Black studies merge by position, handle transpositions, surface conflicts, and show Lichess Explorer frequencies.",
+    title: "One merged overview",
+    body: "White and Black studies merge by position, handle transpositions, surface conflicts, and show Lichess Explorer frequencies and gaps.",
   },
   {
     icon: FileSearch,
-    title: "Check real games",
+    title: "Analyze real games",
     body: "Recent Lichess games, an OTB study, or pasted PGNs reveal the exact first deviation — with your planned move and notes.",
   },
 ];

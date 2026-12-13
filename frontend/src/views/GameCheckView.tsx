@@ -232,11 +232,11 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-slate-100">
-              Real-Game Repertoire Checker
+              Game Analysis
             </h2>
             <p className="text-xs text-slate-400">
-              Audit your recent Lichess games, an OTB club study (e.g. Meisterschaft 2026), or a
-              single PGN against your repertoire.
+              Audit recent Lichess games, an OTB tournament study, or a single PGN
+              against your repertoire.
             </p>
           </div>
 

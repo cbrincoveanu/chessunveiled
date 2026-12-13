@@ -9,13 +9,11 @@ position, finds your highest-reach repertoire gaps, and checks real games agains
 the exact line you planned.
 
 - **Sign in with Lichess** using OAuth2 + PKCE — no passwords shared.
-- **Train:** realistic or rusty-targeted sparring, in-book then out-of-book,
-  browser-WASM Stockfish replies and move-by-move CPL review.
-- **Puzzles:** first-sight transfer and rolling Woodpecker repetition, with
-  hidden timer/rating/themes until the reveal.
-- **Repertoire:** merged FEN graph, transpositions, conflicts, Lichess Explorer,
-  Cloud/browser eval, and an integrated Gap Finder.
-- **Games:** recent Lichess games, an OTB Lichess Study, or pasted PGN.
+- **Tactics:** first-sight transfer and rolling Woodpecker repetition, with
+  hidden timer/rating/themes until the reveal and mixed-difficulty sampling.
+- **Openings:** realistic or rusty-targeted sparring, an Overview with the merged
+  FEN graph and Gap Finder, and longitudinal Stats & Mastery.
+- **Analysis:** recent Lichess games, an OTB Lichess Study, or pasted PGN.
 - **No ads, no trackers, no server-side engine.** Shared caches are keyed only by
   position; all user data is scoped by account and cascades on deletion.
 
