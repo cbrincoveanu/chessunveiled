@@ -9,7 +9,12 @@ from typing import Any
 import chess
 from psycopg.types.json import Jsonb
 
-from app.chess_utils import ensure_full_fen, normalize_fen, turn_color
+from app.chess_utils import (
+    ensure_full_fen,
+    normalize_fen,
+    parse_lichess_uci,
+    turn_color,
+)
 from app.db import db_session, load_settings
 from app.lichess import LichessClient
 
@@ -126,9 +131,50 @@ def _select_pool_puzzle(
     return dict(row) if row else None
 
 
+def _is_playable_puzzle(puzzle: dict[str, Any]) -> bool:
+    solution = puzzle.get("solution") or puzzle.get("solution_json") or []
+    if not solution:
+        return False
+    try:
+        board = chess.Board(ensure_full_fen(puzzle["start_fen"]))
+        if turn_color(puzzle["start_fen"]) != puzzle["user_color"]:
+            return False
+        for raw_move in solution:
+            move = parse_lichess_uci(board, str(raw_move))
+            if move is None:
+                return False
+            board.push(move)
+    except Exception:
+        return False
+    return True
+
+
+def _purge_invalid_pool() -> None:
+    """Remove puzzles ingested before the Lichess initialPly fix."""
+    with db_session() as conn:
+        rows = conn.execute(
+            "SELECT puzzle_id, start_fen, user_color, solution_json FROM puzzles"
+        ).fetchall()
+        invalid = [
+            row["puzzle_id"]
+            for row in rows
+            if not _is_playable_puzzle(
+                {
+                    "start_fen": row["start_fen"],
+                    "user_color": row["user_color"],
+                    "solution_json": row["solution_json"],
+                }
+            )
+        ]
+        for puzzle_id in invalid:
+            conn.execute("DELETE FROM puzzles WHERE puzzle_id = %s", (puzzle_id,))
+
+
 def _store_puzzles(puzzles: list[dict[str, Any]]) -> None:
     with db_session() as conn:
         for puzzle in puzzles:
+            if not _is_playable_puzzle(puzzle):
+                continue
             solution = puzzle.get("solution") or puzzle.get("solution_json") or []
             themes = puzzle.get("themes") or puzzle.get("themes_json") or []
             conn.execute(
@@ -212,6 +258,7 @@ async def start_attempt(
     difficulty_bucket: str = "normal",
 ) -> dict[str, Any]:
     _prune_active_attempts()
+    _purge_invalid_pool()
     settings = load_settings(user_id)
     selected_angle = angle or str(settings.get("puzzle_angle") or "mix")
     with db_session() as conn:

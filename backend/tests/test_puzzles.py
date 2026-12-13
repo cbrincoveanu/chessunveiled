@@ -11,6 +11,7 @@ from app.db import db_session
 from app.lichess import LichessClient
 from app.main import app
 from app.puzzles import (
+    _purge_invalid_pool,
     _select_pool_puzzle,
     _store_puzzles,
     baseline_for,
@@ -279,6 +280,79 @@ def test_store_real_lichess_parser_output_uses_solution_json():
     assert row["solution_json"] == ["e7e5", "g1f3"]
     assert row["themes_json"] == ["opening"]
     assert row["rating"] == 1420
+
+
+def test_pgn_fallback_uses_zero_based_initial_ply():
+    client = LichessClient("token")
+    parsed = client._puzzle_from_item(
+        {
+            "puzzle": {
+                "id": "fallback1",
+                "solution": ["f1b5", "a7a6"],
+                "rating": 1500,
+                "themes": ["opening"],
+                "plays": 12,
+                "initialPly": 3,
+            },
+            "game": {
+                "id": "fallbackgame",
+                "pgn": "1. e4 e5 2. Nf3 Nc6",
+            },
+        },
+        angle="mix",
+        difficulty_bucket="normal",
+    )
+    assert parsed is not None
+    assert parsed["trigger_uci"] == "b8c6"
+    assert parsed["start_fen"] == (
+        "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq -"
+    )
+    assert parsed["user_color"] == "white"
+    assert parsed["solution_json"] == ["f1b5", "a7a6"]
+
+
+def test_parser_rejects_puzzle_whose_solution_starts_with_wrong_side():
+    client = LichessClient("token")
+    parsed = client._puzzle_from_item(
+        {
+            "puzzle": {
+                "id": "badpuzzle",
+                "fen": "8/8/6p1/3k2P1/pp1P1P2/3K4/P7/8 w - -",
+                "lastMove": "g7g6",
+                "solution": ["b4b3", "a2b3"],
+                "rating": 1899,
+                "themes": ["endgame"],
+                "plays": 10,
+            },
+            "game": {"id": "IDPiQRtp"},
+        },
+        angle="mix",
+        difficulty_bucket="normal",
+    )
+    assert parsed is None
+
+
+def test_invalid_legacy_pool_rows_are_purged():
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO puzzles
+                (puzzle_id, pre_fen, start_fen, user_color, solution_json, rating)
+            VALUES ('legacybad', %s, %s, 'white', %s, 1500)
+            """,
+            (
+                START_NORM_FEN,
+                START_NORM_FEN,
+                '["b4b3", "a2b3"]',
+            ),
+        )
+    _purge_invalid_pool()
+    with db_session() as conn:
+        row = conn.execute(
+            "SELECT * FROM puzzles WHERE puzzle_id = 'legacybad'"
+        ).fetchone()
+    assert row is None
+
 
 
 

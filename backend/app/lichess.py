@@ -353,14 +353,14 @@ class LichessClient:
         if start_fen is None:
             pgn_text = str(game.get("pgn") or "").strip()
             initial_ply = int(puzzle.get("initialPly") or 0)
-            if pgn_text and initial_ply >= 1:
+            if pgn_text and initial_ply >= 0:
                 try:
                     parsed_game = chess.pgn.read_game(io.StringIO(pgn_text))
                     if parsed_game is not None:
                         node = parsed_game
                         board = parsed_game.board()
-                        plies: list[tuple[str, str]] = []
-                        while node.variations:
+                        plies: list[tuple[str, str, str]] = []
+                        while node.variations and len(plies) <= initial_ply:
                             node = node.variations[0]
                             move = node.move
                             if move not in board.legal_moves:
@@ -368,17 +368,11 @@ class LichessClient:
                             before = normalize_fen(board)
                             uci = move.uci()
                             board.push(move)
-                            plies.append((uci, normalize_fen(board)))
-                            if len(plies) >= initial_ply:
-                                break
-                        if len(plies) >= initial_ply:
-                            trigger_uci = plies[initial_ply - 1][0]
-                            pre_fen = (
-                                normalize_fen(parsed_game.board())
-                                if initial_ply == 1
-                                else plies[initial_ply - 2][1]
-                            )
-                            start_fen = plies[initial_ply - 1][1]
+                            plies.append((uci, before, normalize_fen(board)))
+                        # Lichess `initialPly` is the zero-based index of the
+                        # move immediately before the puzzle position.
+                        if len(plies) > initial_ply:
+                            trigger_uci, pre_fen, start_fen = plies[initial_ply]
                 except Exception:
                     start_fen = None
 
@@ -392,6 +386,19 @@ class LichessClient:
                 pre_fen = start_fen
             except Exception:
                 return None
+
+        # Validate and normalize the full solution. This catches off-by-one
+        # starts, illegal castling encodings, and malformed Lichess payloads
+        # before they can enter the shared puzzle pool.
+        board = chess.Board(ensure_full_fen(start_fen))
+        normalized_solution: list[str] = []
+        for raw_move in solution:
+            move = parse_lichess_uci(board, str(raw_move))
+            if move is None:
+                return None
+            normalized_solution.append(move.uci())
+            board.push(move)
+        solution = normalized_solution
 
         themes = [str(t) for t in (puzzle.get("themes") or [])]
         rating = int(puzzle.get("rating") or 0) or None

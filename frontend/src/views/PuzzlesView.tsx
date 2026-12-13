@@ -246,6 +246,44 @@ export function PuzzlesView() {
               onMove={(uci) => void playMove(uci)}
             />
 
+            {result && (
+              <div
+                className={`w-full max-w-[min(100vw-1rem,520px)] mx-auto p-3 rounded-xl border space-y-2 ${
+                  result.solved
+                    ? "bg-emerald-500/10 border-emerald-500/35"
+                    : "bg-rose-500/10 border-rose-500/35"
+                }`}
+              >
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
+                  {result.solved ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-rose-400" />
+                  )}
+                  {result.solved
+                    ? "Correct — the server recognized your full solution"
+                    : "Not solved"}
+                  <span className="ml-auto text-[11px] font-normal text-slate-400 tabular-nums">
+                    {formatSeconds(result.elapsed_ms)} / target{" "}
+                    {formatSeconds(result.target_ms)}
+                  </span>
+                </div>
+                <div>
+                  <div className="text-[10px] uppercase tracking-wide text-slate-500 mb-1">
+                    Solution
+                  </div>
+                  <div className="text-xs font-mono text-slate-100 flex flex-wrap gap-x-2 gap-y-1">
+                    {solutionPreview.map((move, index) => (
+                      <span key={index} className="whitespace-nowrap">
+                        <span className="text-slate-500">{move.label}</span>{" "}
+                        <strong>{move.san}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto">
               {!attempt && !result && (
                 <button
