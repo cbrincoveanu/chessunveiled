@@ -1,0 +1,65 @@
+# Contributing
+
+Thanks for helping improve Chess Unveiled. The project is GPL-3.0-or-later and
+welcomes focused bug fixes, tests, documentation, and accessibility work.
+
+## Ground rules
+
+- No server-side chess engine. Non-Cloud evaluation runs in the browser with the
+  bundled Stockfish WASM worker.
+- Every user-owned database query or in-memory record must be scoped by
+  `user_id`. Shared caches are keyed only by position.
+- Canonical four-field FENs from `normalize_fen()` are the keys for repertoire
+  nodes, caches, and stats.
+- Do not weaken authentication, CSRF, token encryption, or eval-cache poisoning
+  protections.
+- Keep the multi-user schema and Docker/Caddy deployment architecture intact.
+
+## Development
+
+```bash
+cp .env.example .env
+docker compose up -d db
+export DATABASE_URL="postgresql://chessunveiled:YOUR_DB_PASSWORD@127.0.0.1:55432/chessunveiled"
+
+python -m pip install -r backend/requirements-dev.txt
+alembic upgrade head
+PYTHONPATH=backend uvicorn app.main:app --reload --port 8000
+```
+
+In a second terminal:
+
+```bash
+cd frontend
+npm ci
+npm run dev
+```
+
+The backend test suite uses real PostgreSQL and fake Lichess boundaries, so it
+never makes external network calls.
+
+## Before opening a pull request
+
+```bash
+PYTHONPATH=backend pytest -v backend/tests
+cd frontend
+npm test -- --run
+npm run build
+```
+
+Also verify:
+
+```bash
+test -s dist/engine/stockfish.js
+test -s dist/engine/stockfish.wasm
+```
+
+Update `frontend/src/types.ts` and `frontend/src/api.ts` whenever an API shape
+changes. Add a regression test for every bug fix.
+
+## Pull requests
+
+Keep commits focused and describe the user-visible behavior and test coverage.
+Do not include `.env`, database dumps, personal data, or generated build output.
+By contributing, you agree that your changes are licensed under
+GPL-3.0-or-later.

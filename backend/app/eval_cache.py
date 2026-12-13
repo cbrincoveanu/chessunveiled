@@ -218,16 +218,3 @@ def contribute_evals(items: list[dict[str, Any]]) -> dict[str, Any]:
                 # A cloud row or a deeper client row won; this is a safe no-op.
                 accepted += 1
     return {"accepted": accepted, "rejected": rejected, "errors": errors}
-
-
-def eval_source_counts() -> dict[str, int]:
-    with db_session() as conn:
-        row = conn.execute(
-            """
-            SELECT
-              COUNT(*) FILTER (WHERE source = 'cloud') AS cloud,
-              COUNT(*) FILTER (WHERE source = 'client_wasm') AS client_wasm
-            FROM eval_cache
-            """
-        ).fetchone()
-    return {"cloud": int(row["cloud"] or 0), "client_wasm": int(row["client_wasm"] or 0)}

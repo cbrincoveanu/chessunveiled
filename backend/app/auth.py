@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse, JSONResponse
 
 from app.config import (
@@ -17,7 +17,6 @@ from app.config import (
     LICHESS_CLIENT_ID,
     LICHESS_OAUTH_SCOPES,
     OAUTH_STATE_TTL_MINUTES,
-    PUBLIC_BASE_URL,
     SESSION_COOKIE_NAME,
     SESSION_TTL_DAYS,
     public_url,

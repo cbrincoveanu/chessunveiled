@@ -160,10 +160,11 @@ export function PuzzlesView() {
         <div>
           <h1 className="text-lg font-bold text-slate-100 flex items-center gap-2">
             <PuzzleIcon className="w-5 h-5 text-emerald-400" />
-            Speed-Gated Woodpecker
+            Tactics
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Fast solves graduate. The clock, rating, and themes stay hidden until reveal.
+            Speed-Gated Woodpecker: fast solves graduate. The clock, rating, and themes
+            stay hidden until reveal.
           </p>
         </div>
         <div className="inline-flex rounded-xl bg-[#161d26] border border-slate-800 p-1">

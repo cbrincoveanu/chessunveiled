@@ -140,7 +140,7 @@ export function StatsPanel({ color, onColorChange, onLaunchTraining }: StatsPane
             <div>
               <div className="text-[11px] uppercase tracking-wider text-slate-400 font-semibold flex items-center gap-1.5">
                 <Trophy className="w-3.5 h-3.5 text-emerald-400" />
-                <span className="capitalize">{color} Repertoire Mastery</span>
+                <span className="capitalize">{color} Openings Mastery</span>
               </div>
               <div className="flex items-baseline gap-2 mt-1">
                 <span className="text-3xl font-bold text-slate-100 tabular-nums">
@@ -429,7 +429,7 @@ export function StatsPanel({ color, onColorChange, onLaunchTraining }: StatsPane
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold"
                       >
                         <Play className="w-3 h-3 fill-current" />
-                        Train
+                        Spar
                       </button>
                     </div>
                   </div>

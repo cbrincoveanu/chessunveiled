@@ -847,6 +847,14 @@ if FRONTEND_DIST_DIR.is_dir():
                 "application/wasm" if candidate.suffix == ".wasm" else None
             )
             return FileResponse(str(candidate), headers=headers, media_type=media_type)
+        # Never return the SPA shell for scanner bait, hidden files, or missing
+        # assets. The app has no client-side URL router, so only clean paths
+        # fall through to index.html.
+        segments = [segment for segment in full_path.split("/") if segment]
+        if "." in full_path or any(
+            segment.startswith(".") or "@" in segment for segment in segments
+        ):
+            raise HTTPException(status_code=404, detail="Not found")
         index_html = FRONTEND_DIST_DIR / "index.html"
         if index_html.is_file():
             return FileResponse(str(index_html))

@@ -58,10 +58,6 @@ class LichessClient:
             headers["Authorization"] = f"Bearer {self.token}"
         return headers
 
-    @classmethod
-    def _token_key(cls) -> str:
-        return "anonymous"
-
     def _key_for_token(self) -> str:
         return hashlib.sha256(self.token.encode()).hexdigest()[:24] if self.token else "anonymous"
 

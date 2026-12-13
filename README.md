@@ -146,6 +146,7 @@ Secrets, `.env`, `data/`, `node_modules/`, and build output are gitignored.
    PUBLIC_BASE_URL=https://chessunveiled.com
    LICHESS_CLIENT_ID=chessunveiled.com
    COOKIE_SECURE=true
+   ACME_EMAIL=YOUR_EMAIL@example.com
    GHCR_OWNER=YOUR_GITHUB_OWNER
    OPERATOR_NAME=
    OPERATOR_ADDRESS=
@@ -180,13 +181,18 @@ and Caddy certificates live in named volumes.
 ### Updating and backups
 
 Every push to `main` is a deployment. GitHub Actions deploys the exact commit
-SHA. For backups:
+SHA. For backups, Hetzner’s optional automatic server backups cover the whole VM. A
+logical database dump is still useful before major upgrades:
 
 ```bash
 cd /opt/chessunveiled
 docker compose -f docker-compose.prod.yml exec -T db \
   pg_dump -U chessunveiled chessunveiled | gzip > chessunveiled-$(date +%F).sql.gz
 ```
+
+Restore logical dumps only into a clean database, or use Hetzner’s full-server
+backup for disaster recovery. Stop the app before restoring and verify the
+database before restarting Caddy.
 
 ## API overview
 
@@ -204,6 +210,12 @@ docker compose -f docker-compose.prod.yml exec -T db \
 
 All mutating `/api` routes require `X-Requested-With: ChessUnveiled` or a
 same-origin `Origin`, in addition to the SameSite=Lax session cookie.
+
+## Contributing and security
+
+Read `CONTRIBUTING.md` for the development workflow and `SECURITY.md` for
+private vulnerability reporting. Use GitHub’s private security advisory flow
+rather than a public issue for security reports.
 
 ## License
 

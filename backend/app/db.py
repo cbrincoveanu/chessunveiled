@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from typing import Any
 
 import psycopg
@@ -40,18 +39,6 @@ def close_pool() -> None:
 def db_session() -> Iterator[psycopg.Connection]:
     with get_pool().connection() as conn:
         yield conn
-
-
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
-
-
-def utc_now_iso() -> str:
-    return utc_now().isoformat()
-
-
-def json_value(value: Any) -> Jsonb:
-    return Jsonb(value)
 
 
 def wait_for_db(timeout_seconds: float = 30.0) -> None:

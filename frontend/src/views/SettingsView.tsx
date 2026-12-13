@@ -448,7 +448,7 @@ export function SettingsView({
       {form && (
         <section className="p-3.5 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-100">Training &amp; engine</h2>
+            <h2 className="text-sm font-semibold text-slate-100">Sparring &amp; engine</h2>
             <button
               onClick={() => void handleSaveSettings()}
               disabled={saving}
