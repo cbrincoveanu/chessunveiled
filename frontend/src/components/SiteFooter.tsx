@@ -1,4 +1,4 @@
-import { Github, ShieldCheck, X } from "lucide-react";
+import { Code2, ShieldCheck, X } from "lucide-react";
 import type { MetaInfo } from "../types";
 
 export function SiteFooter({
@@ -28,7 +28,7 @@ export function SiteFooter({
             rel="noreferrer"
             className="inline-flex items-center gap-1 hover:text-slate-300"
           >
-            <Github className="w-3 h-3" />
+            <Code2 className="w-3 h-3" />
             Open Source · GPL-3.0
           </a>
         </div>

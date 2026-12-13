@@ -4,18 +4,20 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const frontend = join(here, "..");
-const srcDir = join(frontend, "node_modules", "stockfish", "src");
+const packageRoot = join(frontend, "node_modules", "stockfish");
+const sourceDirs = [join(packageRoot, "src"), join(packageRoot, "bin")];
 const outDir = join(frontend, "public", "engine");
 
 function findOne(pattern) {
-  if (!statSync(srcDir, { throwIfNoEntry: false })) {
+  if (!statSync(packageRoot, { throwIfNoEntry: false })) {
     throw new Error("stockfish package is not installed; run npm install");
   }
-  const matches = readdirSync(srcDir).filter((name) => pattern.test(name));
-  if (matches.length === 0) {
-    throw new Error(`No stockfish asset matched ${pattern}`);
+  for (const sourceDir of sourceDirs) {
+    if (!statSync(sourceDir, { throwIfNoEntry: false })) continue;
+    const matches = readdirSync(sourceDir).filter((name) => pattern.test(name));
+    if (matches.length > 0) return join(sourceDir, matches.sort().at(-1));
   }
-  return join(srcDir, matches.sort().at(-1));
+  throw new Error(`No stockfish asset matched ${pattern}`);
 }
 
 mkdirSync(outDir, { recursive: true });

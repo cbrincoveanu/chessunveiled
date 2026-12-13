@@ -3,7 +3,7 @@ import {
   BookOpen,
   FileSearch,
   Gauge,
-  Github,
+  Code2,
   Puzzle,
   ShieldCheck,
   Swords,
@@ -96,7 +96,7 @@ export function LandingView({
                 rel="noreferrer"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl border border-slate-700 bg-slate-900/70 hover:bg-slate-800 text-sm text-slate-200"
               >
-                <Github className="w-4 h-4" />
+                <Code2 className="w-4 h-4" />
                 View the source
               </a>
             </div>
