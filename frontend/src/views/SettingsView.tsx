@@ -27,6 +27,7 @@ interface SettingsViewProps {
   summary: RepertoireSummary | null;
   settings: SettingsData | null;
   onRefreshAll: () => Promise<void>;
+  onReviewConflicts: (color: Color) => void;
 }
 
 const ALL_SPEEDS = ["ultraBullet", "bullet", "blitz", "rapid", "classical", "correspondence"];
@@ -37,6 +38,7 @@ export function SettingsView({
   summary,
   settings,
   onRefreshAll,
+  onReviewConflicts,
 }: SettingsViewProps) {
   const [newStudyInput, setNewStudyInput] = useState("");
   const [newColorOverride, setNewColorOverride] = useState<"" | Color>("");
@@ -326,7 +328,17 @@ export function SettingsView({
                 <span className="text-slate-400 tabular-nums text-right">
                   {summary[color].chapters} ch · {summary[color].user_positions} moves
                   {summary[color].conflicts > 0 && (
-                    <span className="text-rose-400"> · {summary[color].conflicts} conflicts</span>
+                    <>
+                      {" · "}
+                      <button
+                        onClick={() => onReviewConflicts(color)}
+                        title={`Show the conflicting lines in the ${color} repertoire`}
+                        className="text-rose-400 hover:text-rose-200 underline underline-offset-2"
+                      >
+                        {summary[color].conflicts} conflict
+                        {summary[color].conflicts === 1 ? "" : "s"} · review
+                      </button>
+                    </>
                   )}
                 </span>
               </div>

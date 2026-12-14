@@ -3,6 +3,7 @@ import { AlertTriangle, LogOut, Settings2, Trash2, X } from "lucide-react";
 import { api } from "../api";
 import type {
   AuthUser,
+  Color,
   MetaInfo,
   RepertoireSummary,
   SettingsData,
@@ -19,6 +20,7 @@ interface ProfileDrawerProps {
   onClose: () => void;
   onRefreshAll: () => Promise<void>;
   onSignedOut: () => void;
+  onReviewConflicts: (color: Color) => void;
   onPrivacy: () => void;
 }
 
@@ -31,6 +33,7 @@ export function ProfileDrawer({
   onClose,
   onRefreshAll,
   onSignedOut,
+  onReviewConflicts,
   onPrivacy,
 }: ProfileDrawerProps) {
   const [busy, setBusy] = useState(false);
@@ -123,6 +126,7 @@ export function ProfileDrawer({
             summary={summary}
             settings={settings}
             onRefreshAll={onRefreshAll}
+            onReviewConflicts={onReviewConflicts}
           />
 
           <section className="p-3.5 rounded-xl bg-[#161d26] border border-slate-800 space-y-2">

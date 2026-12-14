@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Chess } from "chess.js";
 import {
+  AlertTriangle,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -29,6 +30,7 @@ import { getBrowserEngine } from "../engine/browserEngine";
 import type {
   ArrowShape,
   Color,
+  ConflictFocus,
   RepertoireSummary,
   ReviewedMove,
   SettingsData,
@@ -40,6 +42,9 @@ interface TrainViewProps {
   studies: StudyInfo[];
   summary: RepertoireSummary | null;
   settings: SettingsData | null;
+  conflictFocus?: ConflictFocus | null;
+  onConflictFocusHandled?: () => void;
+  onReviewConflicts: (color: Color) => void;
   onOpenSettings: () => void;
 }
 
@@ -49,6 +54,9 @@ export function TrainView({
   studies,
   summary,
   settings,
+  conflictFocus,
+  onConflictFocusHandled,
+  onReviewConflicts,
   onOpenSettings,
 }: TrainViewProps) {
   const defaultColor: Color = useMemo(() => {
@@ -60,6 +68,14 @@ export function TrainView({
   }, [summary]);
 
   const [trainTab, setTrainTab] = useState<"sparring" | "overview" | "stats">("sparring");
+  const conflictTotal = useMemo(
+    () => (summary ? summary.white.conflicts + summary.black.conflicts : 0),
+    [summary]
+  );
+
+  useEffect(() => {
+    if (conflictFocus) setTrainTab("overview");
+  }, [conflictFocus?.nonce]);
   const [quickStats, setQuickStats] = useState<{
     mastery_pct: number;
     daily_streak: number;
@@ -390,6 +406,11 @@ export function TrainView({
           >
             <BookOpen className="w-3.5 h-3.5" />
             <span>Overview</span>
+            {conflictTotal > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-rose-500/25 text-rose-300 text-[10px] font-bold">
+                {conflictTotal}
+              </span>
+            )}
           </button>
           <button
             onClick={() => setTrainTab("stats")}
@@ -427,12 +448,44 @@ export function TrainView({
         )}
       </div>
 
+      {conflictTotal > 0 && trainTab !== "overview" && summary && (
+        <div className="mb-3 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 text-rose-300 shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-rose-200">
+                {conflictTotal} repertoire conflict{conflictTotal === 1 ? "" : "s"}
+              </p>
+              <p className="text-[11px] text-rose-200/75">
+                Your merged repertoire suggests multiple moves for your side in the same
+                position. Open the conflict inspector to see the exact line and source chapters.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {(["white", "black"] as const)
+              .filter((c) => summary[c].conflicts > 0)
+              .map((c) => (
+                <button
+                  key={c}
+                  onClick={() => onReviewConflicts(c)}
+                  className="px-2.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] font-semibold text-rose-200 capitalize"
+                >
+                  Review {c} ({summary[c].conflicts})
+                </button>
+              ))}
+          </div>
+        </div>
+      )}
+
       {trainTab === "overview" ? (
         <RepertoireView
           studies={studies}
           summary={summary}
           settings={settings}
           embedded
+          conflictFocus={conflictFocus}
+          onConflictFocusHandled={onConflictFocusHandled}
           onTrainFromPosition={(nextColor, startFen, nextStudyId) => {
             setColor(nextColor);
             setStudyId(nextStudyId ?? "");

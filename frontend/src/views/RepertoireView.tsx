@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import {
   AlertTriangle,
   ArrowLeft,
+  BookOpen,
   Cpu,
   ExternalLink,
   FlipVertical,
@@ -20,6 +21,7 @@ import { ensureEval } from "../engine/evalFlow";
 import type {
   ArrowShape,
   Color,
+  ConflictFocus,
   ConflictItem,
   EvalData,
   GapScanResult,
@@ -34,6 +36,8 @@ interface RepertoireViewProps {
   summary: RepertoireSummary | null;
   settings: SettingsData | null;
   embedded?: boolean;
+  conflictFocus?: ConflictFocus | null;
+  onConflictFocusHandled?: () => void;
   onTrainFromPosition: (color: Color, startFen: string, studyId?: string | null) => void;
 }
 
@@ -50,6 +54,8 @@ export function RepertoireView({
   summary,
   settings,
   embedded = false,
+  conflictFocus,
+  onConflictFocusHandled,
   onTrainFromPosition,
 }: RepertoireViewProps) {
   const [color, setColor] = useState<Color>(() => {
@@ -71,6 +77,8 @@ export function RepertoireView({
   const [evalLoading, setEvalLoading] = useState(false);
   const [conflicts, setConflicts] = useState<ConflictItem[]>([]);
   const [showConflicts, setShowConflicts] = useState(false);
+  const conflictPanelRef = useRef<HTMLDivElement | null>(null);
+  const scrollToConflictsRef = useRef(false);
   const [loadingPos, setLoadingPos] = useState(false);
   const [gapOpen, setGapOpen] = useState(false);
   const [gapLoading, setGapLoading] = useState(false);
@@ -94,6 +102,24 @@ export function RepertoireView({
       .then((res) => setConflicts(res.conflicts))
       .catch(() => setConflicts([]));
   }, [color, studyId, studies]);
+
+  useEffect(() => {
+    if (!conflictFocus) return;
+    setColor(conflictFocus.color);
+    setStudyId("");
+    setShowConflicts(true);
+    scrollToConflictsRef.current = true;
+    onConflictFocusHandled?.();
+  }, [conflictFocus?.nonce]);
+
+  useEffect(() => {
+    if (!scrollToConflictsRef.current || !showConflicts || conflicts.length === 0) return;
+    scrollToConflictsRef.current = false;
+    const frame = window.requestAnimationFrame(() => {
+      conflictPanelRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [showConflicts, conflicts.length, conflictFocus?.nonce]);
 
   useEffect(() => {
     api
@@ -253,6 +279,10 @@ export function RepertoireView({
 
   const studiesForColor = studies.filter(
     (s) => s.enabled && s.chapters.some((ch) => ch.color === color)
+  );
+  const studyNames = useMemo(
+    () => new Map(studies.map((study) => [study.study_id, study.name])),
+    [studies]
   );
 
   return (
@@ -415,7 +445,10 @@ export function RepertoireView({
 
           {/* Conflicts Panel */}
           {showConflicts && conflicts.length > 0 && (
-            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-2.5">
+            <div
+              ref={conflictPanelRef}
+              className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-2.5"
+            >
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-semibold text-rose-300 uppercase tracking-wide">
                   Repertoire Conflicts ({conflicts.length})
@@ -428,35 +461,72 @@ export function RepertoireView({
                 </button>
               </div>
               <p className="text-xs text-rose-200/80">
-                Multiple moves exist for your side in the same position across chapters/studies:
+                Multiple moves exist for your side in the same position across chapters or
+                studies. Click a line to jump to it; some are intentional alternative systems,
+                others are accidental disagreements between sources.
               </p>
-              <div className="space-y-2 max-h-60 overflow-y-auto">
+              <div className="space-y-2 max-h-80 overflow-y-auto pr-0.5">
                 {conflicts.map((c, idx) => (
                   <div
-                    key={idx}
-                    className="p-2.5 rounded-lg bg-slate-900/80 border border-rose-500/20 text-xs space-y-1"
+                    key={`${c.norm_fen}-${idx}`}
+                    className="p-2.5 rounded-lg bg-slate-900/80 border border-rose-500/20 text-xs space-y-1.5"
                   >
-                    <button
-                      onClick={() => jumpToPath(c.path)}
-                      className="font-mono text-slate-100 hover:text-emerald-300 text-left"
-                    >
-                      {c.line_san || "(Starting position)"}
-                    </button>
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        onClick={() => jumpToPath(c.path)}
+                        className="min-w-0 text-left group"
+                        title="Jump to this position"
+                      >
+                        <span className="block text-[10px] uppercase tracking-wide text-rose-300/60">
+                          Line
+                        </span>
+                        <span className="font-mono text-slate-100 group-hover:text-emerald-300 break-words">
+                          {c.line_san || "(Starting position)"}
+                        </span>
+                      </button>
+                      <a
+                        href={c.lichess_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 text-[10px] text-slate-300 hover:text-emerald-300"
+                      >
+                        Analysis <ExternalLink className="w-3 h-3" />
+                      </a>
+                    </div>
+                    <div className="text-[10px] text-rose-200/70">
+                      Moves your repertoire allows here:
+                    </div>
                     <div className="flex flex-wrap gap-1.5">
                       {c.moves.map((m) => (
-                        <a
+                        <div
                           key={m.move_uci}
-                          href={m.sources[0]?.chapter_url || c.lichess_url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-500/20 text-rose-200 hover:bg-rose-500/30"
+                          className="min-w-0 max-w-full rounded-lg bg-rose-500/10 border border-rose-500/25 px-2 py-1.5 space-y-1"
                         >
-                          <strong>{m.move_san}</strong>
-                          <span className="opacity-75">
-                            ({m.sources[0]?.chapter_name || "Study"})
-                          </span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
+                          <div className="font-mono text-xs font-semibold text-rose-100">
+                            {m.move_san}
+                          </div>
+                          <div className="space-y-0.5">
+                            {m.sources.map((source) => (
+                              <a
+                                key={`${source.study_id}-${source.chapter_id}`}
+                                href={source.chapter_url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="flex items-center gap-1 min-w-0 text-[10px] text-rose-200/80 hover:text-rose-100"
+                              >
+                                <BookOpen className="w-2.5 h-2.5 shrink-0" />
+                                <span className="truncate max-w-[240px]">
+                                  {studyNames.get(source.study_id) ?? "Study"}
+                                  <span className="text-rose-200/60">
+                                    {" "}
+                                    / {source.chapter_name}
+                                  </span>
+                                </span>
+                                <ExternalLink className="w-2.5 h-2.5 shrink-0 opacity-70" />
+                              </a>
+                            ))}
+                          </div>
+                        </div>
                       ))}
                     </div>
                   </div>

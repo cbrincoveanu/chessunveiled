@@ -6,6 +6,8 @@ import { ProfileDrawer } from "./components/ProfileDrawer";
 import { PrivacyModal, SiteFooter } from "./components/SiteFooter";
 import type {
   AuthState,
+  Color,
+  ConflictFocus,
   MetaInfo,
   NavTab,
   RepertoireSummary,
@@ -26,6 +28,7 @@ export function App() {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [conflictFocus, setConflictFocus] = useState<ConflictFocus | null>(null);
 
   const refreshAll = useCallback(async () => {
     const [studyResponse, settingsResponse] = await Promise.all([
@@ -72,12 +75,19 @@ export function App() {
     setStudies([]);
     setSummary(null);
     setSettings(null);
+    setConflictFocus(null);
     setTab("puzzles");
   };
 
   const changeTab = (next: NavTab) => {
     setTab(next);
     setProfileOpen(false);
+  };
+
+  const reviewConflicts = (color: Color) => {
+    setProfileOpen(false);
+    setTab("train");
+    setConflictFocus({ color, nonce: Date.now() });
   };
 
   if (auth === null) {
@@ -125,6 +135,9 @@ export function App() {
             studies={studies}
             summary={summary}
             settings={settings}
+            conflictFocus={conflictFocus}
+            onConflictFocusHandled={() => setConflictFocus(null)}
+            onReviewConflicts={reviewConflicts}
             onOpenSettings={() => setProfileOpen(true)}
           />
         )}
@@ -145,6 +158,7 @@ export function App() {
           onClose={() => setProfileOpen(false)}
           onRefreshAll={refreshAll}
           onSignedOut={signOut}
+          onReviewConflicts={reviewConflicts}
           onPrivacy={() => {
             setProfileOpen(false);
             setPrivacyOpen(true);

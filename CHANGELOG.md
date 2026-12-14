@@ -28,6 +28,8 @@ First public release.
 
 ### Fixed
 
+- Repertoire conflict counts are now actionable: they open the conflict inspector,
+  jump to the affected line, and list every contributing study and chapter.
 - Lichess puzzle `initialPly` handling now uses the correct zero-based index.
 - Malformed legacy puzzle-pool rows are validated and purged automatically.
 - Mixed puzzle difficulty reuses any suitable cached bucket and handles Lichess

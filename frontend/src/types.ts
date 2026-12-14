@@ -108,6 +108,11 @@ export interface RepertoireSummary {
   black: ColorSummary;
 }
 
+export interface ConflictFocus {
+  color: Color;
+  nonce: number;
+}
+
 export interface SettingsData {
   explorer_speeds: string[];
   explorer_ratings: number[];
