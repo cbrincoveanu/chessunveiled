@@ -206,7 +206,7 @@ database before restarting Caddy.
 - `/api/analysis/gaps/start`, `/api/analysis/jobs/{id}`, `/api/analysis/snapshot`
 - `/api/training/start`, `/{id}/move`, `/{id}/opponent-move`, `/hint`,
   `/prepare-review`, `/finish`
-- `/api/puzzles/start`, `/{id}/move`, `/{id}/reveal`, `/speed-stats`
+- `/api/puzzles/start`, `/{id}/ready`, `/{id}/move`, `/{id}/reveal`, `/speed-stats`
 - `/api/game-check`, `/lichess`, `/study`
 - `/api/healthz`, `/api/meta`
 

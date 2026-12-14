@@ -37,6 +37,7 @@ from app.eval_cache import contribute_evals, lookup_batch, lookup_eval
 from app.game_check import check_game_pgn, check_multi_game_pgn
 from app.lichess import LichessClient, LichessRateLimitError
 from app.puzzles import (
+    mark_attempt_ready,
     reveal_attempt,
     speed_stats,
     start_attempt,
@@ -216,6 +217,10 @@ class PuzzleStartRequest(BaseModel):
 class PuzzleMoveRequest(BaseModel):
     attempt_token: str
     move_uci: str
+
+
+class PuzzleReadyRequest(BaseModel):
+    attempt_token: str
 
 
 class PuzzleRevealRequest(BaseModel):
@@ -766,6 +771,16 @@ async def api_puzzle_start(
         raise HTTPException(status_code=403, detail=str(exc)) from exc
     except LichessRateLimitError as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
+
+
+@app.post("/api/puzzles/{puzzle_id}/ready")
+def api_puzzle_ready(
+    puzzle_id: str, payload: PuzzleReadyRequest, user: dict[str, Any] = Depends(require_user)
+):
+    try:
+        return mark_attempt_ready(_user_id(user), puzzle_id, payload.attempt_token)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
 
 
 @app.post("/api/puzzles/{puzzle_id}/move")

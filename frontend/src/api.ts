@@ -18,6 +18,7 @@ import type {
   PositionDetail,
   PuzzleDifficulty,
   PuzzleProgress,
+  PuzzleReadyResponse,
   PuzzleResult,
   PuzzleSpeedStats,
   PuzzleStart,
@@ -311,6 +312,12 @@ export const api = {
     request<PuzzleProgress | PuzzleResult>(
       `/api/puzzles/${encodeURIComponent(puzzleId)}/move`,
       body({ attempt_token: attemptToken, move_uci })
+    ),
+
+  puzzleReady: (puzzleId: string, attemptToken: string) =>
+    request<PuzzleReadyResponse>(
+      `/api/puzzles/${encodeURIComponent(puzzleId)}/ready`,
+      body({ attempt_token: attemptToken })
     ),
 
   revealPuzzle: (puzzleId: string, attemptToken: string) =>

@@ -8,13 +8,16 @@ from fastapi.testclient import TestClient
 
 from app.chess_utils import START_NORM_FEN
 from app.db import db_session
-from app.lichess import LichessClient
+from app.lichess import LichessClient, LichessRateLimitError
 from app.main import app
 from app.puzzles import (
+    ACTIVE_ATTEMPTS,
     _purge_invalid_pool,
+    _rating_bucket,
     _select_pool_puzzle,
     _store_puzzles,
     baseline_for,
+    mark_attempt_ready,
     speed_stats,
     start_attempt,
     submit_attempt_move,
@@ -65,7 +68,13 @@ class FakePuzzles:
         ]
 
 
-def _insert_puzzle(puzzle_id: str = "p1", solution=None, rating: int = 1500):
+def _insert_puzzle(
+    puzzle_id: str = "p1",
+    solution=None,
+    rating: int = 1500,
+    *,
+    difficulty_bucket: str = "normal",
+):
     solution = solution or ["e2e4", "e7e5", "g1f3"]
     with db_session() as conn:
         conn.execute(
@@ -75,7 +84,7 @@ def _insert_puzzle(puzzle_id: str = "p1", solution=None, rating: int = 1500):
                  solution_json, rating, plays, themes_json, angle,
                  difficulty_bucket, game_id, game_url)
             VALUES (%s, %s, NULL, %s, 'white', %s, %s, 100, %s, 'mix',
-                    'normal', 'game1', 'https://lichess.org/game1')
+                    %s, 'game1', 'https://lichess.org/game1')
             """,
             (
                 puzzle_id,
@@ -84,6 +93,7 @@ def _insert_puzzle(puzzle_id: str = "p1", solution=None, rating: int = 1500):
                 __import__("json").dumps(solution),
                 rating,
                 __import__("json").dumps(["opening", "fork"]),
+                difficulty_bucket,
             ),
         )
 
@@ -240,6 +250,87 @@ async def test_mixed_difficulty_reuses_any_pool_bucket(make_user):
     started = await start_attempt(user["id"], fake, difficulty_bucket="mixed")
     assert started["puzzle_id"] == "poolmixed"
     assert fake.fetch_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_pool_cache_prefers_nearby_rating_before_fetch(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    _insert_puzzle("pooldistant", rating=1850)
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    assert started["puzzle_id"] == "pooldistant"
+    assert fake.fetch_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_clock_starts_only_when_client_reports_puzzle_ready(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    _insert_puzzle()
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    token = started["attempt_token"]
+    assert ACTIVE_ATTEMPTS[token]["started"] is None
+
+    ready = mark_attempt_ready(user["id"], "p1", token)
+    assert ready["ready"] is True
+    first_started = ACTIVE_ATTEMPTS[token]["started"]
+    assert first_started is not None
+
+    mark_attempt_ready(user["id"], "p1", token)
+    assert ACTIVE_ATTEMPTS[token]["started"] == first_started
+
+    first_leg = await submit_attempt_move(user["id"], fake, "p1", token, "e2e4")
+    assert first_leg["solved"] is None
+
+
+def test_puzzle_ready_endpoint_starts_the_clock(make_user, session_cookie, csrf):
+    user = make_user("alice")
+    _insert_puzzle()
+    name, token = session_cookie(user["id"])
+    with TestClient(app) as client:
+        client.cookies.set(name, token)
+        started = client.post(
+            "/api/puzzles/start",
+            headers=csrf,
+            json={"angle": "mix", "difficulty": "mixed"},
+        )
+        assert started.status_code == 200, started.text
+        attempt_token = started.json()["attempt_token"]
+        response = client.post(
+            "/api/puzzles/p1/ready",
+            headers=csrf,
+            json={"attempt_token": attempt_token},
+        )
+    assert response.status_code == 200, response.text
+    assert response.json()["ready"] is True
+    assert ACTIVE_ATTEMPTS[attempt_token]["started"] is not None
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_falls_back_to_cached_other_difficulty(make_user, monkeypatch):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    _insert_puzzle("fallbackhard", difficulty_bucket="harder")
+    calls = 0
+
+    async def rate_limited(*args, **kwargs):
+        nonlocal calls
+        calls += 1
+        raise LichessRateLimitError(15)
+
+    monkeypatch.setattr(fake, "fetch_puzzle_batch", rate_limited)
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    assert started["puzzle_id"] == "fallbackhard"
+    assert calls == 1
+
+
+def test_rating_buckets_use_200_point_bands():
+    assert _rating_bucket(1199) == "<1200"
+    assert _rating_bucket(1200) == "1200-1399"
+    assert _rating_bucket(1599) == "1400-1599"
+    assert _rating_bucket(1600) == "1600-1799"
+    assert _rating_bucket(2399) == "2200-2399"
+    assert _rating_bucket(2400) == "2400+"
 
 
 def test_puzzle_rate_limit_returns_429(
@@ -401,8 +492,6 @@ def test_invalid_legacy_pool_rows_are_purged():
             "SELECT * FROM puzzles WHERE puzzle_id = 'legacybad'"
         ).fetchone()
     assert row is None
-
-
 
 
 def test_puzzle_api_hides_metadata_until_reveal(

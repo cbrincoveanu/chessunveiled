@@ -53,6 +53,23 @@ describe("API client", () => {
     expect(headers.get("X-Requested-With")).toBe("ChessUnveiled");
   });
 
+  it("marks a puzzle ready with a CSRF-protected POST", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ puzzle_id: "abc12345", ready: true, first_sight: true })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.puzzleReady("abc12345", "attempt-token");
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(path).toBe("/api/puzzles/abc12345/ready");
+    expect(init.method).toBe("POST");
+    const headers = init.headers as Headers;
+    expect(headers.get("X-Requested-With")).toBe("ChessUnveiled");
+    expect(JSON.parse(String(init.body))).toEqual({
+      attempt_token: "attempt-token",
+    });
+  });
+
   it("builds the puzzle move request without exposing secrets", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ solved: null }));
     vi.stubGlobal("fetch", fetchMock);

@@ -17,7 +17,7 @@ from app.chess_utils import (
     turn_color,
 )
 from app.db import db_session, load_settings
-from app.lichess import LichessClient
+from app.lichess import LichessClient, LichessRateLimitError
 
 DEFAULT_BASE_MS = 8000
 DEFAULT_PER_PLY_MS = 3000
@@ -107,13 +107,19 @@ def _select_pool_puzzle(
     user_rating: int,
     angle: str,
     difficulty_bucket: str | None,
+    *,
+    rating_window: int | None = 250,
 ) -> dict[str, Any] | None:
     bucket_sql = ""
     params: list[Any] = [user_id, angle]
     if difficulty_bucket in ("easier", "normal", "harder"):
         bucket_sql = "AND p.difficulty_bucket = %s"
         params.append(difficulty_bucket)
-    params.extend([user_rating - 250, user_rating + 250, user_rating])
+    rating_sql = ""
+    if rating_window is not None:
+        rating_sql = "AND p.rating BETWEEN %s AND %s"
+        params.extend([user_rating - rating_window, user_rating + rating_window])
+    params.append(user_rating)
     with db_session() as conn:
         row = conn.execute(
             f"""
@@ -125,13 +131,33 @@ def _select_pool_puzzle(
               AND p.angle = %s
               {bucket_sql}
               AND p.rating IS NOT NULL
-              AND p.rating BETWEEN %s AND %s
+              {rating_sql}
             ORDER BY abs(p.rating - %s) ASC, p.created_at DESC
             LIMIT 12
             """,
             params,
         ).fetchone()
     return dict(row) if row else None
+
+
+def _select_relaxed_pool_puzzle(
+    user_id: str,
+    user_rating: int,
+    angle: str,
+    difficulty_bucket: str | None,
+) -> dict[str, Any] | None:
+    """Prefer a cached puzzle over another Lichess call."""
+    for window in (500, None):
+        candidate = _select_pool_puzzle(
+            user_id,
+            user_rating,
+            angle,
+            difficulty_bucket,
+            rating_window=window,
+        )
+        if candidate is not None:
+            return candidate
+    return None
 
 
 def _is_playable_puzzle(puzzle: dict[str, Any]) -> bool:
@@ -217,6 +243,14 @@ async def _ensure_pool(
     user_rating = _get_user_puzzle_rating(user_id)
     pool_filter = None if difficulty_bucket == "mixed" else difficulty_bucket
     candidate = _select_pool_puzzle(user_id, user_rating, angle, pool_filter)
+    if candidate is None:
+        candidate = _select_pool_puzzle(
+            user_id,
+            user_rating,
+            angle,
+            pool_filter,
+            rating_window=500,
+        )
     if candidate is not None:
         with db_session() as conn:
             _enroll(conn, user_id, _puzzle_dict(candidate))
@@ -227,12 +261,32 @@ async def _ensure_pool(
         if difficulty_bucket == "mixed"
         else difficulty_bucket
     )
-    fetched = await lichess.fetch_puzzle_batch(angle, fetch_bucket, nb=30)
+    try:
+        fetched = await lichess.fetch_puzzle_batch(angle, fetch_bucket, nb=30)
+    except LichessRateLimitError:
+        # The shared position cache should keep the trainer usable even when
+        # Lichess throttles new puzzle batches. Prefer a cached puzzle from a
+        # neighboring difficulty bucket before surfacing the rate limit.
+        fallback = _select_relaxed_pool_puzzle(user_id, user_rating, angle, None)
+        if fallback is None:
+            raise
+        with db_session() as conn:
+            _enroll(conn, user_id, _puzzle_dict(fallback))
+        return True
     if not fetched:
-        return False
+        fallback = _select_relaxed_pool_puzzle(user_id, user_rating, angle, None)
+        if fallback is None:
+            return False
+        with db_session() as conn:
+            _enroll(conn, user_id, _puzzle_dict(fallback))
+        return True
     _store_puzzles(fetched)
     # Take a near-rating puzzle from the freshly stored batch.
     candidate = _select_pool_puzzle(user_id, user_rating, angle, pool_filter)
+    if candidate is None:
+        candidate = _select_relaxed_pool_puzzle(
+            user_id, user_rating, angle, pool_filter
+        )
     if candidate is None:
         candidate = min(
             fetched,
@@ -253,8 +307,27 @@ async def _ensure_pool(
 
 def _prune_active_attempts() -> None:
     cutoff = time.monotonic() - ATTEMPT_TTL_SECONDS
-    for token in [key for key, value in ACTIVE_ATTEMPTS.items() if value["started"] < cutoff]:
+    expired = []
+    for token, value in ACTIVE_ATTEMPTS.items():
+        reference = value.get("started") or value.get("created") or 0
+        if reference < cutoff:
+            expired.append(token)
+    for token in expired:
         ACTIVE_ATTEMPTS.pop(token, None)
+
+
+def _ensure_started(attempt: dict[str, Any]) -> None:
+    """Start the hidden clock only once the client shows the puzzle position."""
+    if attempt.get("started") is None:
+        attempt["started"] = time.monotonic()
+        attempt["started_at"] = datetime.now(timezone.utc)
+
+
+def _elapsed_ms(attempt: dict[str, Any]) -> int:
+    started = attempt.get("started")
+    if started is None:
+        return 1
+    return max(1, int((time.monotonic() - started) * 1000))
 
 
 async def start_attempt(
@@ -312,8 +385,9 @@ async def start_attempt(
         "user_id": str(user_id),
         "puzzle": puzzle,
         "index": 0,
-        "started": time.monotonic(),
-        "started_at": datetime.now(timezone.utc),
+        "created": time.monotonic(),
+        "started": None,
+        "started_at": None,
         "first_sight": first_sight,
         "attempt_no": int(due["srs_attempts"] or 0) + 1,
         "user_plies": user_plies,
@@ -352,6 +426,16 @@ def _attempt_for(user_id: str, puzzle_id: str, token: str) -> dict[str, Any]:
     if attempt["puzzle"]["puzzle_id"] != puzzle_id:
         raise KeyError("Puzzle attempt not found or expired")
     return attempt
+
+
+def mark_attempt_ready(user_id: str, puzzle_id: str, token: str) -> dict[str, Any]:
+    attempt = _attempt_for(user_id, puzzle_id, token)
+    _ensure_started(attempt)
+    return {
+        "puzzle_id": puzzle_id,
+        "ready": True,
+        "first_sight": bool(attempt["first_sight"]),
+    }
 
 
 def _apply_move(board: chess.Board, uci: str) -> chess.Move | None:
@@ -554,6 +638,7 @@ async def submit_attempt_move(
     move_uci: str,
 ) -> dict[str, Any]:
     attempt = _attempt_for(user_id, puzzle_id, attempt_token)
+    _ensure_started(attempt)
     puzzle = attempt["puzzle"]
     solution: list[str] = puzzle["solution"]
     board = chess.Board(ensure_full_fen(puzzle["start_fen"]))
@@ -565,7 +650,7 @@ async def submit_attempt_move(
     expected = solution[attempt["index"]]
     if move_uci != expected:
         _apply_move(board, move_uci)
-        elapsed_ms = int((time.monotonic() - attempt["started"]) * 1000)
+        elapsed_ms = _elapsed_ms(attempt)
         result = await _finish_attempt(
             user_id, lichess, attempt, solved=False, elapsed_ms=max(1, elapsed_ms)
         )
@@ -588,7 +673,7 @@ async def submit_attempt_move(
             break
         break
     if attempt["index"] >= len(solution):
-        elapsed_ms = int((time.monotonic() - attempt["started"]) * 1000)
+        elapsed_ms = _elapsed_ms(attempt)
         result = await _finish_attempt(
             user_id, lichess, attempt, solved=True, elapsed_ms=max(1, elapsed_ms)
         )
@@ -612,23 +697,33 @@ async def reveal_attempt(
     attempt_token: str,
 ) -> dict[str, Any]:
     attempt = _attempt_for(user_id, puzzle_id, attempt_token)
-    elapsed_ms = int((time.monotonic() - attempt["started"]) * 1000)
+    _ensure_started(attempt)
+    elapsed_ms = _elapsed_ms(attempt)
     return await _finish_attempt(
         user_id, lichess, attempt, solved=False, elapsed_ms=max(1, elapsed_ms)
     )
+
+
+RATING_BANDS = [
+    "<1200",
+    "1200-1399",
+    "1400-1599",
+    "1600-1799",
+    "1800-1999",
+    "2000-2199",
+    "2200-2399",
+    "2400+",
+]
 
 
 def _rating_bucket(rating: int | None) -> str:
     value = int(rating or 1500)
     if value < 1200:
         return "<1200"
-    if value < 1600:
-        return "1200-1599"
-    if value < 2000:
-        return "1600-1999"
-    if value < 2400:
-        return "2000-2399"
-    return "2400+"
+    if value >= 2400:
+        return "2400+"
+    lower = (value // 200) * 200
+    return f"{lower}-{lower + 199}"
 
 
 def speed_stats(user_id: str) -> dict[str, Any]:
@@ -660,7 +755,7 @@ def speed_stats(user_id: str) -> dict[str, Any]:
         ].append(dict(row))
 
     bands: list[dict[str, Any]] = []
-    for bucket in ["<1200", "1200-1599", "1600-1999", "2000-2399", "2400+"]:
+    for bucket in RATING_BANDS:
         group = buckets.get(bucket)
         if not group or not group["first"]:
             continue

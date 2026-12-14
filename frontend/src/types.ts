@@ -603,6 +603,12 @@ export interface PuzzleProgress {
   first_sight: boolean;
 }
 
+export interface PuzzleReadyResponse {
+  puzzle_id: string;
+  ready: boolean;
+  first_sight: boolean;
+}
+
 export interface PuzzleResult {
   puzzle_id: string;
   solved: boolean;

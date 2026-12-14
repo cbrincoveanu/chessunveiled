@@ -1,14 +1,20 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import {
   ArrowRight,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Eye,
   Gauge,
+  Loader2,
   LockKeyhole,
+  Play,
   Puzzle as PuzzleIcon,
   RefreshCw,
+  RotateCcw,
+  Sparkles,
   Trophy,
   XCircle,
   Zap,
@@ -59,26 +65,36 @@ export function PuzzlesView() {
   const [result, setResult] = useState<PuzzleResult | null>(null);
   const [fen, setFen] = useState<string | null>(null);
   const [lastMove, setLastMove] = useState<[string, string] | null>(null);
+  const [phase, setPhase] = useState<"idle" | "intro" | "ready" | "done">("idle");
+  const [reviewPly, setReviewPly] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stats, setStats] = useState<PuzzleSpeedStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
+  const boardSectionRef = useRef<HTMLDivElement | null>(null);
 
   const startPuzzle = async () => {
     setLoading(true);
     setError(null);
     setResult(null);
+    setReviewPly(null);
     setLastMove(null);
+    setPhase("idle");
     try {
       const started = await api.startPuzzle({ angle, difficulty });
       setAttempt(started);
-      setFen(started.start_fen);
-      if (started.trigger_uci) {
-        setLastMove([started.trigger_uci.slice(0, 2), started.trigger_uci.slice(2, 4)]);
-      }
+      setFen(started.pre_fen || started.start_fen);
+      setPhase("intro");
+      window.requestAnimationFrame(() => {
+        boardSectionRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+      });
     } catch (err) {
       setAttempt(null);
       setFen(null);
+      setPhase("idle");
       setError(err instanceof Error ? err.message : "Could not load a puzzle");
     } finally {
       setLoading(false);
@@ -86,7 +102,7 @@ export function PuzzlesView() {
   };
 
   const playMove = async (uci: string) => {
-    if (!attempt || !fen || loading) return;
+    if (!attempt || !fen || loading || phase !== "ready") return;
     setLoading(true);
     setError(null);
     const from = uci.slice(0, 2);
@@ -104,6 +120,8 @@ export function PuzzlesView() {
       if (isResult(response)) {
         setResult(response);
         setAttempt(null);
+        setPhase("done");
+        setReviewPly(null);
         if (response.final_fen) setFen(response.final_fen);
         else if (response.start_fen) setFen(response.start_fen);
       } else {
@@ -124,6 +142,8 @@ export function PuzzlesView() {
       const response = await api.revealPuzzle(attempt.puzzle_id, attempt.attempt_token);
       setResult(response);
       setAttempt(null);
+      setPhase("done");
+      setReviewPly(response.solution_uci.length);
       if (response.final_fen) setFen(response.final_fen);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not reveal puzzle");
@@ -131,6 +151,44 @@ export function PuzzlesView() {
       setLoading(false);
     }
   };
+
+  // Show the opponent's trigger move, then start the hidden clock only after
+  // the board has rendered the puzzle position.
+  useEffect(() => {
+    if (phase !== "intro" || !attempt) return;
+    let cancelled = false;
+    const timers: number[] = [];
+    const trigger = attempt.trigger_uci;
+    const hasTrigger = Boolean(trigger && attempt.pre_fen !== attempt.start_fen);
+    const revealTimer = window.setTimeout(
+      () => {
+        if (trigger) {
+          setLastMove([trigger.slice(0, 2), trigger.slice(2, 4)]);
+          if (hasTrigger) {
+            setFen(attempt.start_fen);
+          }
+        }
+        const readyTimer = window.setTimeout(
+          () => {
+            void api
+              .puzzleReady(attempt.puzzle_id, attempt.attempt_token)
+              .catch(() => null)
+              .finally(() => {
+                if (!cancelled) setPhase("ready");
+              });
+          },
+          hasTrigger ? 240 : 100
+        );
+        timers.push(readyTimer);
+      },
+      hasTrigger ? 350 : 0
+    );
+    timers.push(revealTimer);
+    return () => {
+      cancelled = true;
+      for (const timer of timers) window.clearTimeout(timer);
+    };
+  }, [phase, attempt?.attempt_token]);
 
   useEffect(() => {
     if (subTab !== "stats") return;
@@ -143,16 +201,55 @@ export function PuzzlesView() {
   }, [subTab, result]);
 
   const orientation: Color = attempt?.user_color ?? result?.user_color ?? "white";
-  const interactive = Boolean(attempt && fen && !result && !loading);
-  const boardFen = fen ?? "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const idle = !attempt && !result;
+  const interactive = Boolean(
+    attempt && fen && !result && phase === "ready" && !loading
+  );
+  const reviewPosition = useMemo(() => {
+    if (!result || reviewPly === null) return null;
+    try {
+      const chess = new Chess(fullFen(result.start_fen));
+      let lastMove: [string, string] | null = null;
+      const plies = Math.max(0, Math.min(reviewPly, result.solution_uci.length));
+      for (let index = 0; index < plies; index += 1) {
+        const uci = result.solution_uci[index];
+        const move = chess.move({
+          from: uci.slice(0, 2),
+          to: uci.slice(2, 4),
+          promotion: uci.length > 4 ? uci[4] : undefined,
+        });
+        if (!move) break;
+        lastMove = [uci.slice(0, 2), uci.slice(2, 4)];
+      }
+      return { fen: chess.fen(), lastMove };
+    } catch {
+      return { fen: fullFen(result.start_fen), lastMove: null };
+    }
+  }, [result, reviewPly]);
+  const boardFen =
+    reviewPosition?.fen ??
+    fen ??
+    "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+  const boardLastMove = reviewPosition ? reviewPosition.lastMove : lastMove;
+  const userColorLabel = attempt?.user_color === "black" ? "Black" : "White";
 
-  const solutionPreview = useMemo(() => {
-    if (!result) return [];
-    return result.solution_san.map((san, index) => ({
-      san,
-      label: `${Math.floor(index / 2) + 1}${index % 2 === 0 ? "." : "..."}`,
-    }));
+  const celebration = useMemo(() => {
+    if (!result?.solved) return null;
+    if (result.status === "mastered") {
+      return "Graduated! This puzzle earned a 45-day review interval.";
+    }
+    if (result.first_sight) {
+      return "First-sight solve! The puzzle is now in your Woodpecker queue.";
+    }
+    if (result.is_fast && result.fast_streak === 2) {
+      return "Target beaten twice — confirmation interval unlocked.";
+    }
+    if (result.is_fast) {
+      return "Target beaten! Your fast streak is alive.";
+    }
+    return null;
   }, [result]);
+
 
   return (
     <div className="max-w-6xl mx-auto px-2 sm:px-4 pt-3 pb-24 md:py-5 space-y-3">
@@ -163,8 +260,8 @@ export function PuzzlesView() {
             Tactics
           </h1>
           <p className="text-xs text-slate-400 mt-0.5">
-            Speed-Gated Woodpecker: fast solves graduate. The clock, rating, and themes
-            stay hidden until reveal.
+            Speed-Gated Woodpecker: fast solves graduate. The clock starts only after
+            the opponent’s move appears, and rating/themes stay hidden until reveal.
           </p>
         </div>
         <div className="inline-flex rounded-xl bg-[#161d26] border border-slate-800 p-1">
@@ -203,7 +300,7 @@ export function PuzzlesView() {
         <div className="grid grid-cols-1 md:grid-cols-[minmax(0,520px)_minmax(0,1fr)] gap-4 items-start">
           <div className="space-y-2.5 min-w-0">
             <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 {attempt && (
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                     {attempt.first_sight ? "First sight" : `Repeat #${attempt.attempt_no}`}
@@ -217,17 +314,21 @@ export function PuzzlesView() {
                         : "bg-rose-500/15 text-rose-300 border-rose-500/30"
                     }`}
                   >
-                    {result.solved ? "Solved" : "Revealed"}
+                    {result.solved
+                      ? "Solved"
+                      : result.played_uci
+                      ? "Missed"
+                      : "Revealed"}
                   </span>
                 )}
                 {attempt && (
                   <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
                     <LockKeyhole className="w-3 h-3" />
-                    Clock hidden
+                    {phase === "ready" ? "Clock hidden" : "Last move…"}
                   </span>
                 )}
               </div>
-              {attempt && (
+              {attempt && phase === "ready" && (
                 <button
                   onClick={() => void reveal()}
                   disabled={loading}
@@ -237,16 +338,64 @@ export function PuzzlesView() {
                   Reveal
                 </button>
               )}
+              {result && (
+                <button
+                  onClick={() => void startPuzzle()}
+                  disabled={loading}
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[11px] font-semibold text-slate-950 disabled:opacity-60"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  Next
+                </button>
+              )}
             </div>
 
-            <ChessBoard
-              fen={boardFen}
-              orientation={orientation}
-              interactive={interactive}
-              movableColor={attempt?.user_color ?? "none"}
-              lastMove={lastMove}
-              onMove={(uci) => void playMove(uci)}
-            />
+            <div
+              ref={boardSectionRef}
+              className="relative w-full max-w-[min(100vw-1rem,520px)] mx-auto"
+            >
+              <div className={idle ? "opacity-40 grayscale" : ""}>
+                <ChessBoard
+                  key={attempt?.puzzle_id ?? "idle"}
+                  fen={boardFen}
+                  orientation={orientation}
+                  interactive={interactive}
+                  movableColor={attempt?.user_color ?? "none"}
+                  lastMove={boardLastMove}
+                  onMove={(uci) => void playMove(uci)}
+                />
+              </div>
+              {idle && (
+                <button
+                  onClick={() => void startPuzzle()}
+                  disabled={loading}
+                  className="absolute inset-0 z-20 rounded-lg bg-slate-950/70 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 px-5 text-center transition hover:bg-slate-950/60 disabled:opacity-80"
+                  aria-label="Start a tactics puzzle"
+                >
+                  <span className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center">
+                    {loading ? (
+                      <Loader2 className="w-8 h-8 text-emerald-300 animate-spin" />
+                    ) : (
+                      <PuzzleIcon className="w-8 h-8 text-emerald-300" />
+                    )}
+                  </span>
+                  <span className="text-lg font-bold text-slate-100">
+                    {loading ? "Finding a puzzle…" : "Tap to start a puzzle"}
+                  </span>
+                  <span className="text-[11px] text-slate-400 max-w-[280px]">
+                    {loading
+                      ? "Preparing a position calibrated to your rating."
+                      : "The clock starts after the opponent's last move is shown, so scrolling never costs you time."}
+                  </span>
+                  {!loading && (
+                    <span className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold">
+                      <Play className="w-3.5 h-3.5" />
+                      Start
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
 
             {result && (
               <div
@@ -270,37 +419,42 @@ export function PuzzlesView() {
                     {formatSeconds(result.target_ms)}
                   </span>
                 </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wide text-slate-500 mb-1">
-                    Solution
+                {celebration && (
+                  <div className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-amber-500/20 via-emerald-500/10 to-transparent border border-amber-500/30 px-2.5 py-2">
+                    <Sparkles className="w-4 h-4 text-amber-300 animate-bounce" />
+                    <span className="text-[11px] font-semibold text-amber-200">
+                      {celebration}
+                    </span>
                   </div>
-                  <div className="text-xs font-mono text-slate-100 flex flex-wrap gap-x-2 gap-y-1">
-                    {solutionPreview.map((move, index) => (
-                      <span key={index} className="whitespace-nowrap">
-                        <span className="text-slate-500">{move.label}</span>{" "}
-                        <strong>{move.san}</strong>
-                      </span>
-                    ))}
-                  </div>
-                </div>
+                )}
+                <SolutionReview
+                  result={result}
+                  reviewPly={reviewPly}
+                  onSelect={(ply) => {
+                    setReviewPly(ply);
+                    boardSectionRef.current?.scrollIntoView({
+                      behavior: "smooth",
+                      block: "nearest",
+                    });
+                  }}
+                />
               </div>
             )}
 
             <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto">
-              {!attempt && !result && (
-                <button
-                  onClick={() => void startPuzzle()}
-                  disabled={loading}
-                  className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  <PuzzleIcon className="w-4 h-4" />
-                  {loading ? "Loading personalized puzzle…" : "Start next puzzle"}
-                </button>
-              )}
               {attempt && (
-                <div className="p-3 rounded-xl bg-[#161d26] border border-slate-800 text-xs text-slate-400 flex items-center gap-2">
-                  <Clock3 className="w-4 h-4 text-sky-400 shrink-0" />
-                  Find the best move. Fast, correct solutions build your graduation streak.
+                <div className="p-3 rounded-xl bg-[#161d26] border border-slate-800 text-xs text-slate-400 flex items-start gap-2">
+                  <Clock3 className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-semibold text-slate-200">
+                      Find the best move for {userColorLabel}.
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      {phase === "ready"
+                        ? "Clock is running. Fast, correct solutions build your graduation streak."
+                        : "The clock starts after the opponent's last move is shown."}
+                    </div>
+                  </div>
                 </div>
               )}
               {result && (
@@ -421,14 +575,17 @@ export function PuzzlesView() {
                 </div>
 
                 <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800">
-                  <div className="text-[10px] uppercase text-slate-500 mb-1">Solution</div>
-                  <div className="text-xs font-mono text-slate-200 flex flex-wrap gap-1">
-                    {solutionPreview.map((move, index) => (
-                      <span key={index} className="whitespace-nowrap">
-                        <span className="text-slate-500">{move.label}</span> {move.san}
-                      </span>
-                    ))}
-                  </div>
+                  <SolutionReview
+                    result={result}
+                    reviewPly={reviewPly}
+                    onSelect={(ply) => {
+                      setReviewPly(ply);
+                      boardSectionRef.current?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "nearest",
+                      });
+                    }}
+                  />
                 </div>
 
                 <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
@@ -463,6 +620,7 @@ export function PuzzlesView() {
                   Graduation path
                 </div>
                 <ol className="text-xs text-slate-400 space-y-1.5 list-decimal list-inside">
+                  <li>The opponent’s last move is shown first; the clock starts after it lands.</li>
                   <li>Solve within the hidden target time to build a fast streak.</li>
                   <li>Two fast solves move the puzzle to a 3-day confirmation interval.</li>
                   <li>A fast confirmation graduates it to a 45-day interval.</li>
@@ -475,6 +633,97 @@ export function PuzzlesView() {
       ) : (
         <SpeedStatsPanel stats={stats} loading={statsLoading} />
       )}
+    </div>
+  );
+}
+
+function SolutionReview({
+  result,
+  reviewPly,
+  onSelect,
+}: {
+  result: PuzzleResult;
+  reviewPly: number | null;
+  onSelect: (ply: number) => void;
+}) {
+  const moves = useMemo(
+    () =>
+      result.solution_san.map((san, index) => ({
+        san,
+        label: `${Math.floor(index / 2) + 1}${index % 2 === 0 ? "." : "..."}`,
+      })),
+    [result]
+  );
+  const total = result.solution_uci.length;
+  const current = reviewPly ?? total;
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[10px] uppercase tracking-wide text-slate-500">
+          Solution
+        </div>
+        <div className="text-[10px] text-slate-500 tabular-nums">
+          {reviewPly === null
+            ? "Final position"
+            : current === 0
+            ? "Start position"
+            : `Move ${current}/${total}`}
+        </div>
+      </div>
+      <div className="text-[11px] text-slate-500">
+        Click a move to replay it on the board.
+      </div>
+      <div className="flex flex-wrap gap-1">
+        {moves.map((move, index) => {
+          const ply = index + 1;
+          const active = reviewPly === ply;
+          return (
+            <button
+              key={`${move.san}-${index}`}
+              onClick={() => onSelect(ply)}
+              className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-mono transition ${
+                active
+                  ? "bg-emerald-500/25 text-emerald-200 border border-emerald-500/40"
+                  : "bg-slate-800/80 text-slate-200 border border-slate-700 hover:bg-slate-700"
+              }`}
+              title={`Show the position after ${move.san}`}
+            >
+              <span className="text-slate-500">{move.label}</span> {move.san}
+            </button>
+          );
+        })}
+      </div>
+      <div className="flex items-center gap-1">
+        <button
+          onClick={() => onSelect(0)}
+          title="Start position"
+          className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
+        >
+          <RotateCcw className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={() => onSelect(Math.max(0, current - 1))}
+          title="Previous move"
+          disabled={current === 0}
+          className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 disabled:opacity-40"
+        >
+          <ChevronLeft className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={() => onSelect(Math.min(total, current + 1))}
+          title="Next move"
+          disabled={current === total}
+          className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 disabled:opacity-40"
+        >
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
+        <button
+          onClick={() => onSelect(total)}
+          className="ml-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-300"
+        >
+          Final
+        </button>
+      </div>
     </div>
   );
 }
@@ -520,7 +769,8 @@ function SpeedStatsPanel({
         <div>
           <h3 className="text-sm font-semibold text-slate-100">First sight vs repeat compression</h3>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            Comparing your first encounter with later Woodpecker cycles, by puzzle rating band.
+            Comparing your first encounter with later Woodpecker cycles, by 200-point
+            puzzle rating band.
           </p>
         </div>
         <div className="overflow-x-auto">

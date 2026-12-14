@@ -21,6 +21,12 @@ First public release.
   modal, footer, and mobile navigation.
 - One-click import of three annotated beginner example studies covering White
   vs 1.e4, Black vs 1.e4, and Black vs 1.d4.
+- Tactics start screen with a greyed-out board and large tap target, the
+  opponent’s trigger-move animation, and an explicit “best move for White/Black”
+  prompt.
+- Click-through solution replay on the tactics board, plus first-sight and
+  target-beaten reward strips.
+- 200-point puzzle rating bands in Speed Stats.
 - Shared, position-only Lichess Explorer and evaluation caches with poisoning
   protection.
 - Multi-stage Docker image, PostgreSQL/Caddy Compose stack, and GitHub Actions
@@ -30,6 +36,10 @@ First public release.
 
 - Repertoire conflict counts are now actionable: they open the conflict inspector,
   jump to the affected line, and list every contributing study and chapter.
+- The hidden tactics clock now starts only after the trigger-move animation is
+  ready on screen, so mobile scrolling no longer costs time.
+- Puzzle starts prefer cached positions before requesting a Lichess batch and
+  fall back to cached puzzles when Lichess rate-limits a fetch.
 - Lichess puzzle `initialPly` handling now uses the correct zero-based index.
 - Malformed legacy puzzle-pool rows are validated and purged automatically.
 - Mixed puzzle difficulty reuses any suitable cached bucket and handles Lichess

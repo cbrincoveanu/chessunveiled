@@ -59,6 +59,13 @@ no lint/formatter configuration.
   the complete solution before writing to the shared pool; malformed legacy rows
   are purged automatically. Mixed difficulty reuses any cached bucket, and
   Lichess 429s are surfaced as 429s, never 500s.
+- **Puzzle clock:** `start_attempt` records the attempt but leaves `started` unset.
+  The client calls `/{id}/ready` only after the trigger-move animation, and that
+  is when server timing begins. Never reintroduce timing at attempt creation or
+  mobile scrolling will consume the user's clock.
+- **Puzzle cache:** prefer cached positions near the rating, then ±500, before
+  fetching a Lichess batch. On a 429, fall back to any cached puzzle for the same
+  angle rather than failing the entire start request.
 - **UI shape:** Tactics is the default tab. Openings contains Sparring, Overview,
   and Stats & Mastery; Analysis handles game checks. Keep `Overview` inside
   `TrainView` rather than restoring a top-level Repertoire tab.

@@ -141,10 +141,14 @@ every read, mutation, and poll.
 
 ## 8. Speed-Gated Rolling Woodpecker
 
-- On start, an attempt is recorded server-side with the puzzle’s user-move count.
+- On start, an attempt is recorded server-side with the puzzle’s user-move count;
+  the hidden clock does not begin until the client confirms the trigger-move
+  animation is complete.
 - Default target: `8000 + 3000 * user_plies` milliseconds; fast threshold is
   125% of target.
 - Timer, rating, themes, and solution are hidden until the attempt is revealed.
+- The client shows the opponent’s last move before enabling the board and starts
+  the timer only after that animation, so scrolling cannot consume puzzle time.
 - A correct fast solve increments `fast_streak`. Two consecutive fast solves move
   the puzzle to a three-day confirmation interval. A fast correct confirmation
   graduates it to a 45-day interval. Slow correct answers return in one day and
@@ -153,11 +157,13 @@ every read, mutation, and poll.
   adaptive target.
 - First-sight attempts are reported to Lichess with the user’s own token, and the
   rating difference is stored. Subsequent attempts are local repetition.
-- Pool replenishment first reuses global puzzles near the user’s rating and not
-  already enrolled, then fetches a personalized Lichess batch and inserts with
-  `ON CONFLICT (puzzle_id) DO NOTHING`.
-- Speed Stats aggregates first-sight versus repeat performance by rating band,
-  compares the last 14 days with the preceding 14, and flags impulsive misses.
+- Pool replenishment first reuses cached global puzzles near the user’s rating
+  and not already enrolled, then fetches a personalized Lichess batch and inserts
+  with `ON CONFLICT (puzzle_id) DO NOTHING`. If Lichess rate-limits a fetch, any
+  suitable cached puzzle for the same angle is used before returning 429.
+- Speed Stats aggregates first-sight versus repeat performance in 200-point rating
+  bands, compares the last 14 days with the preceding 14, and flags impulsive
+  misses.
 
 ## 9. Deployment
 
