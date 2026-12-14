@@ -8,6 +8,8 @@ import type {
   EvalBatchResponse,
   EvalData,
   EvalLookupResponse,
+  ExampleImportResponse,
+  ExampleStudy,
   ExplorerData,
   GapScanResult,
   GameCheckResult,
@@ -87,6 +89,14 @@ export const api = {
 
   importableStudies: () =>
     request<{ studies: ImportableStudy[] }>("/api/studies/importable"),
+
+  exampleStudies: () =>
+    request<{ studies: ExampleStudy[] }>("/api/studies/examples"),
+
+  importExampleStudies: () =>
+    request<ExampleImportResponse>("/api/studies/examples/import", {
+      method: "POST",
+    }),
 
   addStudy: (
     study_id_or_url: string,

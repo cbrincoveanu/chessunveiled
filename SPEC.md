@@ -17,13 +17,17 @@ repertoire.
 1. **Tactics** — speed-gated Woodpecker SRS, mixed-difficulty sampling, and
    first-sight transfer statistics.
 2. **Openings** — Sparring, Overview (merged White/Black graph, Explorer, eval
-   sidebar, conflict inspector, integrated Gap Finder), and Stats & Mastery.
+   sidebar, conflict inspector, integrated Gap Finder), Stats & Mastery, and a
+   one-click annotated beginner repertoire (White vs 1.e4, Black vs 1.e4,
+   Black vs 1.d4).
 3. **Analysis** — recent Lichess games, an OTB Lichess Study, or pasted PGN.
 
 Settings, sign-out, and account deletion live in the top-right user menu. The
-logged-out landing page explains the four workflows and offers one-click
-“Continue with Lichess”. The application is mobile-first with an unobtrusive
-footer, privacy/legal modal, GitHub link, and no trackers or ads.
+logged-out landing page explains the three primary workflows and offers
+one-click “Continue with Lichess”. The application is mobile-first with an
+unobtrusive footer, privacy/legal modal, GitHub link, and no trackers or ads.
+New users can import three annotated starter studies from study settings; the
+IDs live in `EXAMPLE_STUDIES` as public product content, not seeded user data.
 
 ### Explicit v1 boundaries
 

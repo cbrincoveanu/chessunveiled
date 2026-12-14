@@ -57,6 +57,27 @@ DEFAULT_SETTINGS: dict[str, object] = {
     "puzzle_rating": 1500,
 }
 
+EXAMPLE_STUDIES: list[dict[str, str]] = [
+    {
+        "study_id": "auHwafgy",
+        "label": "White vs 1. e4",
+        "name": "[Starter] White 1. e4 repertoire",
+        "color": "white",
+    },
+    {
+        "study_id": "nqrH65Wl",
+        "label": "Black vs 1. e4",
+        "name": "[Starter] Black vs 1. e4 repertoire",
+        "color": "black",
+    },
+    {
+        "study_id": "pNeGlg5l",
+        "label": "Black vs 1. d4",
+        "name": "[Starter] Black vs 1. d4 repertoire",
+        "color": "black",
+    },
+]
+
 
 def public_url(path: str = "") -> str:
     return f"{PUBLIC_BASE_URL}/{path.lstrip('/')}" if path else PUBLIC_BASE_URL

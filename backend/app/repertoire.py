@@ -362,9 +362,20 @@ async def sync_studies(
     user_id: str,
     lichess: LichessClient,
     study_id: str | None = None,
+    *,
+    study_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     with db_session() as conn:
-        if study_id:
+        if study_ids is not None:
+            rows = conn.execute(
+                """
+                SELECT study_id FROM studies
+                WHERE user_id = %s AND study_id = ANY(%s)
+                ORDER BY created_at
+                """,
+                (user_id, list(study_ids)),
+            ).fetchall()
+        elif study_id:
             rows = conn.execute(
                 "SELECT study_id FROM studies WHERE user_id = %s AND study_id = %s",
                 (user_id, study_id),

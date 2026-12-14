@@ -62,6 +62,9 @@ no lint/formatter configuration.
 - **UI shape:** Tactics is the default tab. Openings contains Sparring, Overview,
   and Stats & Mastery; Analysis handles game checks. Keep `Overview` inside
   `TrainView` rather than restoring a top-level Repertoire tab.
+- **Starter repertoire:** `EXAMPLE_STUDIES` in `backend/app/config.py` is public
+  product content. Import is per-user and idempotent; do not seed studies in the
+  database or overwrite an existing user's color/enable settings.
 - **Schema changes:** every PostgreSQL schema change needs an Alembic revision.
   There is no runtime `create_all`/SQLite fallback.
 - **Engine assets:** `frontend/scripts/copy-engine.mjs` supports both the

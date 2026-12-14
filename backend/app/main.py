@@ -16,6 +16,7 @@ from app.analysis import load_analysis_snapshot, run_gap_finder
 from app.auth import require_user, user_token
 from app.chess_utils import START_NORM_FEN, extract_study_id, normalize_fen
 from app.config import (
+    EXAMPLE_STUDIES,
     FRONTEND_DIST_DIR,
     GITHUB_REPOSITORY_URL,
     MAX_EVAL_CONTRIBUTIONS,
@@ -49,6 +50,7 @@ from app.repertoire import (
     get_position_detail,
     get_repertoire_summary,
     list_studies,
+    study_exists,
     sync_studies,
     update_study,
 )
@@ -302,6 +304,49 @@ async def api_importable_studies(user: dict[str, Any] = Depends(require_user)):
     for study in studies:
         study["already_imported"] = study["study_id"] in existing
     return {"studies": studies}
+
+
+@app.get("/api/studies/examples")
+def api_example_studies(user: dict[str, Any] = Depends(require_user)):
+    uid = _user_id(user)
+    return {
+        "studies": [
+            {
+                **example,
+                "url": f"https://lichess.org/study/{example['study_id']}",
+                "already_imported": study_exists(uid, example["study_id"]),
+            }
+            for example in EXAMPLE_STUDIES
+        ]
+    }
+
+
+@app.post("/api/studies/examples/import")
+async def api_import_example_studies(user: dict[str, Any] = Depends(require_user)):
+    uid = _user_id(user)
+    imported: list[str] = []
+    for example in EXAMPLE_STUDIES:
+        if not study_exists(uid, example["study_id"]):
+            add_study(uid, example["study_id"], example["color"])
+            imported.append(example["study_id"])
+    result = await sync_studies(
+        uid,
+        _client(user),
+        study_ids=[example["study_id"] for example in EXAMPLE_STUDIES],
+    )
+    return {
+        **result,
+        "imported": imported,
+        "examples": [
+            {
+                **example,
+                "url": f"https://lichess.org/study/{example['study_id']}",
+                "already_imported": True,
+            }
+            for example in EXAMPLE_STUDIES
+        ],
+        "studies": list_studies(uid),
+    }
 
 
 @app.post("/api/studies")

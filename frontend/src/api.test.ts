@@ -39,6 +39,20 @@ describe("API client", () => {
     );
   });
 
+  it("imports the example repertoire as a CSRF-protected POST", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse({ imported: [], examples: [], studies: [], errors: [] })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.importExampleStudies();
+    const [path, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(path).toBe("/api/studies/examples/import");
+    expect(init.method).toBe("POST");
+    const headers = init.headers as Headers;
+    expect(headers.get("X-Requested-With")).toBe("ChessUnveiled");
+  });
+
   it("builds the puzzle move request without exposing secrets", async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ solved: null }));
     vi.stubGlobal("fetch", fetchMock);

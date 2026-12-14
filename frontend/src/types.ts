@@ -75,6 +75,25 @@ export interface ImportableStudy {
   already_imported: boolean;
 }
 
+export interface ExampleStudy {
+  study_id: string;
+  label: string;
+  name: string;
+  color: Color;
+  url: string;
+  already_imported: boolean;
+}
+
+export interface ExampleImportResponse {
+  imported: string[];
+  examples: ExampleStudy[];
+  studies: StudyInfo[];
+  summary: RepertoireSummary;
+  synced: string[];
+  errors: Array<{ study_id: string; error: string }>;
+  rebuilt: { chapters: number; edge_sources: number };
+}
+
 export interface ColorSummary {
   chapters: number;
   user_positions: number;

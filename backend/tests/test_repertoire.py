@@ -227,3 +227,80 @@ async def test_gap_finder_uses_cumulative_reach_and_scopes_snapshot(make_user):
     )
     assert snapshot is not None
     assert snapshot["total_gaps"] == result["total_gaps"]
+
+
+def test_example_studies_are_imported_once_as_normal_user_studies(
+    make_user, session_cookie, csrf, monkeypatch
+):
+    from fastapi.testclient import TestClient
+
+    import app.main as main_module
+    from app.main import app
+
+    pgns = {
+        "auHwafgy": """
+[Event "White starter"]
+[StudyName "[Starter] White 1. e4 repertoire"]
+[ChapterName "Italian"]
+[ChapterURL "https://lichess.org/study/auHwafgy/chap1"]
+[Orientation "white"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 *
+""",
+        "nqrH65Wl": """
+[Event "Black e4 starter"]
+[StudyName "[Starter] Black vs 1. e4 repertoire"]
+[ChapterName "Italian"]
+[ChapterURL "https://lichess.org/study/nqrH65Wl/chap1"]
+[Orientation "black"]
+
+1. e4 e5 2. Nf3 Nc6 3. Bc4 Bc5 *
+""",
+        "pNeGlg5l": """
+[Event "Black d4 starter"]
+[StudyName "[Starter] Black vs 1. d4 repertoire"]
+[ChapterName "QGD"]
+[ChapterURL "https://lichess.org/study/pNeGlg5l/chap1"]
+[Orientation "black"]
+
+1. d4 d5 2. c4 e6 3. Nc3 Nf6 *
+""",
+    }
+
+    class FakeStudyClient:
+        async def fetch_study_pgn(self, study_id: str) -> str:
+            return pgns[study_id]
+
+    user = make_user("alice")
+    name, token = session_cookie(user["id"])
+    monkeypatch.setattr(main_module, "_client", lambda _user: FakeStudyClient())
+
+    with TestClient(app) as client:
+        client.cookies.set(name, token)
+        listed = client.get("/api/studies/examples")
+        assert listed.status_code == 200
+        assert len(listed.json()["studies"]) == 3
+        assert not any(
+            example["already_imported"] for example in listed.json()["studies"]
+        )
+
+        imported = client.post("/api/studies/examples/import", headers=csrf)
+        assert imported.status_code == 200, imported.text
+        payload = imported.json()
+        assert set(payload["imported"]) == set(pgns)
+        assert payload["errors"] == []
+        assert len(payload["studies"]) == 3
+        assert payload["summary"]["white"]["chapters"] == 1
+        assert payload["summary"]["black"]["chapters"] == 2
+
+        again = client.post("/api/studies/examples/import", headers=csrf)
+        assert again.status_code == 200
+        assert again.json()["imported"] == []
+        assert len(again.json()["studies"]) == 3
+
+    with db_session() as conn:
+        rows = conn.execute(
+            "SELECT user_id, study_id FROM studies ORDER BY study_id"
+        ).fetchall()
+    assert len(rows) == 3
+    assert {str(row["user_id"]) for row in rows} == {user["id"]}

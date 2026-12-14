@@ -19,6 +19,8 @@ First public release.
 - Game Analysis for recent Lichess games, OTB study PGNs, and pasted PGNs.
 - Tactics-first three-tab UI, account drawer, study importer, privacy/Impressum
   modal, footer, and mobile navigation.
+- One-click import of three annotated beginner example studies covering White
+  vs 1.e4, Black vs 1.e4, and Black vs 1.d4.
 - Shared, position-only Lichess Explorer and evaluation caches with poisoning
   protection.
 - Multi-stage Docker image, PostgreSQL/Caddy Compose stack, and GitHub Actions

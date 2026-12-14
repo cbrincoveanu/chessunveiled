@@ -12,7 +12,8 @@ the exact line you planned.
 - **Tactics:** first-sight transfer and rolling Woodpecker repetition, with
   hidden timer/rating/themes until the reveal and mixed-difficulty sampling.
 - **Openings:** realistic or rusty-targeted sparring, an Overview with the merged
-  FEN graph and Gap Finder, and longitudinal Stats & Mastery.
+  FEN graph and Gap Finder, longitudinal Stats & Mastery, and a one-click
+  annotated starter repertoire (White 1.e4, Black vs 1.e4, Black vs 1.d4).
 - **Analysis:** recent Lichess games, an OTB Lichess Study, or pasted PGN.
 - **No ads, no trackers, no server-side engine.** Shared caches are keyed only by
   position; all user data is scoped by account and cascades on deletion.
@@ -198,7 +199,7 @@ database before restarting Caddy.
 ## API overview
 
 - `/api/auth/login`, `/callback`, `/me`, `/logout`, `DELETE /account`
-- `/api/settings`, `/api/studies`, `/api/studies/importable`, `/api/studies/sync`
+- `/api/settings`, `/api/studies`, `/api/studies/importable`, `/api/studies/examples`, `/api/studies/sync`
 - `/api/repertoire/position`, `/conflicts`, `/scope-entry`
 - `/api/eval`, `/api/eval/cache-batch`, `/api/eval/contribute`
 - `/api/explorer`

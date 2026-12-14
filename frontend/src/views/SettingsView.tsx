@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
+  BookOpen,
   CheckCircle2,
   Database,
   Download,
@@ -14,6 +15,7 @@ import { api } from "../api";
 import type {
   CacheStats,
   Color,
+  ExampleStudy,
   ImportableStudy,
   RepertoireSummary,
   SettingsData,
@@ -52,6 +54,8 @@ export function SettingsView({
   const [selectedImports, setSelectedImports] = useState<Record<string, boolean>>({});
   const [importLoading, setImportLoading] = useState(false);
   const [importProgress, setImportProgress] = useState<string | null>(null);
+  const [examples, setExamples] = useState<ExampleStudy[]>([]);
+  const [importingExamples, setImportingExamples] = useState(false);
 
   useEffect(() => {
     if (settings) setForm(settings);
@@ -68,14 +72,60 @@ export function SettingsView({
     }
   };
 
+  const loadExamples = async () => {
+    try {
+      const res = await api.exampleStudies();
+      setExamples(res.studies);
+    } catch {
+      // ignore
+    }
+  };
+
   useEffect(() => {
     void loadMeta();
+    void loadExamples();
   }, []);
 
   const selectedCount = useMemo(
     () => Object.values(selectedImports).filter(Boolean).length,
     [selectedImports]
   );
+
+  const exampleCount = useMemo(() => {
+    if (examples.length > 0) return examples.length;
+    return 3;
+  }, [examples]);
+
+  const allExamplesImported = useMemo(() => {
+    if (examples.length === 0) return false;
+    const studyIds = new Set(studies.map((study) => study.study_id));
+    return examples.every((example) => studyIds.has(example.study_id));
+  }, [examples, studies]);
+
+  const importExamples = async () => {
+    setImportingExamples(true);
+    setError(null);
+    setStatusMsg(null);
+    try {
+      const res = await api.importExampleStudies();
+      setExamples(res.examples);
+      if (res.errors.length > 0) {
+        setError(res.errors.map((e) => `${e.study_id}: ${e.error}`).join("; "));
+      } else if (res.imported.length > 0) {
+        setStatusMsg(
+          `Imported ${res.imported.length} example stud${res.imported.length === 1 ? "y" : "ies"} with annotations.`
+        );
+      } else {
+        setStatusMsg("Example repertoire was already synced.");
+      }
+      await onRefreshAll();
+      await loadMeta();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not import example studies");
+    } finally {
+      setImportingExamples(false);
+    }
+  };
 
   const handleAddStudy = async () => {
     if (!newStudyInput.trim()) return;
@@ -284,13 +334,50 @@ export function SettingsView({
           </div>
         )}
 
-        <button
-          onClick={() => void openImportPicker()}
-          className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 font-semibold text-xs"
-        >
-          <Download className="w-3.5 h-3.5" />
-          Import from my Lichess Studies
-        </button>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <button
+            onClick={() => void openImportPicker()}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-300 font-semibold text-xs"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Import from my Lichess Studies
+          </button>
+          <button
+            onClick={() => void importExamples()}
+            disabled={importingExamples || allExamplesImported}
+            className="w-full flex items-center justify-center gap-2 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 font-semibold text-xs disabled:opacity-60"
+          >
+            {allExamplesImported ? (
+              <CheckCircle2 className="w-3.5 h-3.5" />
+            ) : (
+              <BookOpen className="w-3.5 h-3.5" />
+            )}
+            {importingExamples
+              ? "Importing examples…"
+              : allExamplesImported
+              ? "Example repertoire added"
+              : "Import example repertoire studies"}
+          </button>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
+          <span>Beginner examples:</span>
+          {(examples.length > 0
+            ? examples.map((example) => ({ id: example.study_id, label: example.label }))
+            : [
+                { id: "white-e4", label: "White vs 1. e4" },
+                { id: "black-e4", label: "Black vs 1. e4" },
+                { id: "black-d4", label: "Black vs 1. d4" },
+              ]
+          ).map((example) => (
+            <span
+              key={example.id}
+              className="px-1.5 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-400"
+            >
+              {example.label}
+            </span>
+          ))}
+          <span>· {exampleCount} annotated studies</span>
+        </div>
 
         {importOpen && (
           <div className="p-3 rounded-lg bg-slate-900/80 border border-slate-700 space-y-2.5">
@@ -388,7 +475,7 @@ export function SettingsView({
             <div className="p-3 rounded-lg bg-slate-900/60 border border-dashed border-slate-700 text-center">
               <p className="text-xs text-slate-300 font-medium">Your repertoire is empty.</p>
               <p className="text-[11px] text-slate-500 mt-1">
-                Use “Import from my Lichess Studies” for a one-click start.
+                Start with the beginner example repertoire, or import your own studies.
               </p>
             </div>
           )}
