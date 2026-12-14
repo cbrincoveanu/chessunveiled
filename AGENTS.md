@@ -25,8 +25,10 @@ npm run build
 docker compose up -d --build
 ```
 
-CI runs the complete pytest suite against a real PostgreSQL 17 service. There
-is no server-side Stockfish and no lint/formatter configuration.
+CI runs the complete pytest suite against real PostgreSQL 17 on Python 3.13.
+The production image builds with Node 26 and runs on Python 3.13; the frontend
+uses React 18, TypeScript 7, and Vite 8. There is no server-side Stockfish and
+no lint/formatter configuration.
 
 ## Architecture rules that are easy to break
 
@@ -53,6 +55,18 @@ is no server-side Stockfish and no lint/formatter configuration.
   Chessground cached bounds on pointerdown.
 - **Auth tokens:** decrypt per request; never log, persist in the browser, or
   return Lichess access tokens.
+- **Puzzle ingestion:** Lichess `initialPly` is zero-based. Normalize and validate
+  the complete solution before writing to the shared pool; malformed legacy rows
+  are purged automatically. Mixed difficulty reuses any cached bucket, and
+  Lichess 429s are surfaced as 429s, never 500s.
+- **UI shape:** Tactics is the default tab. Openings contains Sparring, Overview,
+  and Stats & Mastery; Analysis handles game checks. Keep `Overview` inside
+  `TrainView` rather than restoring a top-level Repertoire tab.
+- **Schema changes:** every PostgreSQL schema change needs an Alembic revision.
+  There is no runtime `create_all`/SQLite fallback.
+- **Engine assets:** `frontend/scripts/copy-engine.mjs` supports both the
+  Stockfish 17 `src/` and Stockfish 19+ `bin/` layouts. Never commit generated
+  `public/engine` or `dist`.
 
 ## Conventions
 
@@ -62,4 +76,8 @@ is no server-side Stockfish and no lint/formatter configuration.
   transaction from `db_session()`.
 - Tests fake Lichess/HTTP boundaries; no external network. PostgreSQL is real.
 - API changes require matching `frontend/src/api.ts` and `types.ts` updates.
-- `frontend/dist` is build output; never commit it.
+- Verify lockfiles with `npm ci`; do not merge major frontend updates with
+  `--legacy-peer-deps`. Upgrade Vite and `@vitejs/plugin-react` together when
+  either crosses a major version.
+- `frontend/dist` and `frontend/public/engine` are build output; never commit
+  them.

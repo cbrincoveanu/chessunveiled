@@ -20,12 +20,12 @@ the exact line you planned.
 ## Architecture
 
 ```text
-Browser (React + Chessground + chess.js)
+Browser (React 18 + Vite 8 + Chessground + chess.js)
   ├── /api/* ───────────────┐
   ├── Stockfish WASM worker │  (out-of-book moves, eval misses)
   └── Lichess OAuth redirect│
                             ▼
-                     FastAPI (Python 3.12)
+                     FastAPI (Python 3.13)
                       ├── Fernet token vault + opaque sessions
                       ├── user-scoped repertoire / training / puzzles
                       ├── shared explorer + eval caches
@@ -45,8 +45,9 @@ Internet → Caddy (auto HTTPS) → app container → PostgreSQL (internal netwo
                     GitHub Actions (test → build → SSH deploy)
 ```
 
-No Stockfish package is installed on the server. `stockfish-*-lite-single`
-WASM is copied from the official npm package into the frontend build and served
+The frontend is built with Node 26 and TypeScript 7. No Stockfish package is
+installed on the server. `stockfish-*-lite-single` WASM is copied from the
+official npm package into the frontend build and served
 as `/engine/stockfish.js` + `/engine/stockfish.wasm`. It requires no
 cross-origin isolation headers.
 

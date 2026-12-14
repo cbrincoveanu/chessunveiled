@@ -35,10 +35,10 @@ footer, privacy/legal modal, GitHub link, and no trackers or ads.
 
 ## 2. Architecture
 
-- **Backend:** FastAPI, Python 3.12, python-chess, httpx, psycopg 3 pool,
+- **Backend:** FastAPI, Python 3.13, python-chess, httpx, psycopg 3 pool,
   Alembic, Fernet-encrypted Lichess tokens.
 - **Database:** PostgreSQL 17.
-- **Frontend:** React 18, TypeScript, Vite, Tailwind CSS 4, Chessground,
+- **Frontend:** React 18, TypeScript 7, Vite 8, Tailwind CSS 4, Chessground,
   chess.js, single-threaded lite Stockfish WASM in a Web Worker.
 - **Serving:** FastAPI serves the built SPA and all API routes on port 8000.
 - **Production:** Caddy 2 provides automatic HTTPS and reverse proxies to the
@@ -157,8 +157,8 @@ every read, mutation, and poll.
 
 ## 9. Deployment
 
-- `Dockerfile`: Node 22 build stage copies the lite single-threaded WASM engine
-  and builds the SPA; Python 3.12 runtime runs as non-root `appuser`.
+- `Dockerfile`: Node 26 build stage copies the lite single-threaded WASM engine
+  and builds the SPA; Python 3.13 runtime runs as non-root `appuser`.
 - `entrypoint.sh`: `alembic upgrade head && exec uvicorn ...`.
 - `docker-compose.yml`: local Postgres 17 + app on port 8000.
 - `docker-compose.prod.yml`: Caddy, app image, and internal-only Postgres.
