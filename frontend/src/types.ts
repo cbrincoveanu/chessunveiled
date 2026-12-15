@@ -1,6 +1,12 @@
 export type Color = "white" | "black";
 
-export type PuzzleDifficulty = "mixed" | "easier" | "normal" | "harder";
+export type PuzzleDifficulty =
+  | "mixed"
+  | "easiest"
+  | "easier"
+  | "normal"
+  | "harder"
+  | "hardest";
 
 export type NavTab = "train" | "puzzles" | "games";
 

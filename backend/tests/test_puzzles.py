@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.chess_utils import START_NORM_FEN
-from app.db import db_session
-from app.lichess import LichessClient, LichessRateLimitError
+from app.db import db_session, load_settings
+from app.lichess import DIFFICULTY_BY_BUCKET, LichessClient, LichessRateLimitError
 from app.main import app
 from app.puzzles import (
     ACTIVE_ATTEMPTS,
@@ -25,10 +25,11 @@ from app.puzzles import (
 
 
 class FakePuzzles:
-    def __init__(self):
+    def __init__(self, rating: int = 1510):
         self.reported: list[dict[str, Any]] = []
         self.fetch_calls = 0
         self.fetched_buckets: list[str] = []
+        self.rating = rating
 
     def get_cached_explorer(self, *args, **kwargs):
         return None
@@ -50,7 +51,7 @@ class FakePuzzles:
                 "start_fen": START_NORM_FEN,
                 "user_color": "white",
                 "solution": ["e2e4", "e7e5", "g1f3"],
-                "rating": 1510,
+                "rating": self.rating,
                 "plays": 100,
                 "themes": ["opening"],
                 "angle": angle,
@@ -177,6 +178,32 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
     assert third_done["interval_days"] == 45
     assert len(fake.reported) == 1
 
+    # Mastered puzzles keep expanding their interval on fast reviews.
+    _set_due(user["id"], "p1", -1)
+    fourth = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    await submit_attempt_move(
+        user["id"], fake, "p1", fourth["attempt_token"], "e2e4"
+    )
+    fourth_done = await submit_attempt_move(
+        user["id"], fake, "p1", fourth["attempt_token"], "g1f3"
+    )
+    assert fourth_done["status"] == "mastered"
+    assert fourth_done["interval_days"] == 90
+    assert fourth_done["fast_streak"] == 4
+
+    _set_due(user["id"], "p1", -1)
+    fifth = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    await submit_attempt_move(
+        user["id"], fake, "p1", fifth["attempt_token"], "e2e4"
+    )
+    fifth_done = await submit_attempt_move(
+        user["id"], fake, "p1", fifth["attempt_token"], "g1f3"
+    )
+    assert fifth_done["status"] == "mastered"
+    assert fifth_done["interval_days"] == 180
+    assert len(fake.reported) == 1
+    assert load_settings(user["id"])["puzzle_rating"] == 1507
+
 
 @pytest.mark.asyncio
 async def test_wrong_puzzle_reveals_metadata_and_flags_impulsive_fail(make_user):
@@ -231,15 +258,22 @@ async def test_shared_pool_replenishment_uses_global_cache_once(make_user):
 
 
 @pytest.mark.asyncio
-async def test_mixed_difficulty_samples_one_of_three_buckets(make_user, monkeypatch):
+async def test_mixed_difficulty_samples_five_buckets(make_user, monkeypatch):
     import app.puzzles as puzzle_module
 
     user = make_user("alice")
     fake = FakePuzzles()
-    monkeypatch.setattr(puzzle_module.random, "choice", lambda values: "harder")
+    monkeypatch.setattr(puzzle_module, "_choose_mixed_level", lambda: "hardest")
     started = await start_attempt(user["id"], fake, difficulty_bucket="mixed")
     assert started["puzzle_id"] == "Fetched01"
-    assert fake.fetched_buckets[-1] == "harder"
+    assert fake.fetched_buckets[-1] == "hardest"
+    assert set(DIFFICULTY_BY_BUCKET) == {
+        "easiest",
+        "easier",
+        "normal",
+        "harder",
+        "hardest",
+    }
 
 
 @pytest.mark.asyncio
@@ -253,10 +287,70 @@ async def test_mixed_difficulty_reuses_any_pool_bucket(make_user):
 
 
 @pytest.mark.asyncio
+async def test_high_rated_user_can_get_easy_cached_puzzle_for_variety(make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO user_settings (user_id, settings_json)
+            VALUES (%s, '{"puzzle_rating": 2200}'::jsonb), (%s, '{"puzzle_rating": 2200}'::jsonb)
+            ON CONFLICT (user_id) DO UPDATE
+            SET settings_json = user_settings.settings_json || '{"puzzle_rating": 2200}'::jsonb
+            """,
+            (alice["id"], bob["id"]),
+        )
+    _insert_puzzle("easy1400", rating=1400)
+    _insert_puzzle("hard2800", rating=2800)
+    fake = FakePuzzles()
+
+    easiest = await start_attempt(alice["id"], fake, difficulty_bucket="easiest")
+    assert easiest["puzzle_id"] == "easy1400"
+    assert fake.fetch_calls == 0
+
+    hardest = await start_attempt(bob["id"], fake, difficulty_bucket="hardest")
+    assert hardest["puzzle_id"] == "hard2800"
+    assert fake.fetch_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_low_rated_user_never_receives_high_rated_cache_puzzle(make_user):
+    user = make_user("alice")
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO user_settings (user_id, settings_json)
+            VALUES (%s, '{"puzzle_rating": 1200}'::jsonb)
+            ON CONFLICT (user_id) DO UPDATE
+            SET settings_json = user_settings.settings_json || '{"puzzle_rating": 1200}'::jsonb
+            """,
+            (user["id"],),
+        )
+    _insert_puzzle("high2500", rating=2500, difficulty_bucket="hardest")
+    fake = FakePuzzles(rating=1800)
+
+    started = await start_attempt(user["id"], fake, difficulty_bucket="hardest")
+    assert started["puzzle_id"] == "Fetched01"
+    assert fake.fetch_calls == 1
+    assert started["puzzle_id"] != "high2500"
+
+
+@pytest.mark.asyncio
+async def test_pool_cache_selects_inside_requested_rating_band(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    _insert_puzzle("poolnear", rating=1700)
+    _insert_puzzle("poolhard", rating=2300)
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    assert started["puzzle_id"] == "poolnear"
+    assert fake.fetch_calls == 0
+
+
+@pytest.mark.asyncio
 async def test_pool_cache_prefers_nearby_rating_before_fetch(make_user):
     user = make_user("alice")
     fake = FakePuzzles()
-    _insert_puzzle("pooldistant", rating=1850)
+    _insert_puzzle("pooldistant", rating=1700)
     started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
     assert started["puzzle_id"] == "pooldistant"
     assert fake.fetch_calls == 0
@@ -310,7 +404,7 @@ def test_puzzle_ready_endpoint_starts_the_clock(make_user, session_cookie, csrf)
 async def test_rate_limit_falls_back_to_cached_other_difficulty(make_user, monkeypatch):
     user = make_user("alice")
     fake = FakePuzzles()
-    _insert_puzzle("fallbackhard", difficulty_bucket="harder")
+    _insert_puzzle("fallbacknormal", rating=1500, difficulty_bucket="normal")
     calls = 0
 
     async def rate_limited(*args, **kwargs):
@@ -319,9 +413,35 @@ async def test_rate_limit_falls_back_to_cached_other_difficulty(make_user, monke
         raise LichessRateLimitError(15)
 
     monkeypatch.setattr(fake, "fetch_puzzle_batch", rate_limited)
-    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
-    assert started["puzzle_id"] == "fallbackhard"
+    started = await start_attempt(user["id"], fake, difficulty_bucket="hardest")
+    assert started["puzzle_id"] == "fallbacknormal"
     assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_never_serves_unsafe_high_rated_cache_puzzle(
+    make_user, monkeypatch
+):
+    user = make_user("alice")
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO user_settings (user_id, settings_json)
+            VALUES (%s, '{"puzzle_rating": 1200}'::jsonb)
+            ON CONFLICT (user_id) DO UPDATE
+            SET settings_json = user_settings.settings_json || '{"puzzle_rating": 1200}'::jsonb
+            """,
+            (user["id"],),
+        )
+    _insert_puzzle("waytoohard", rating=2500, difficulty_bucket="hardest")
+    fake = FakePuzzles()
+
+    async def rate_limited(*args, **kwargs):
+        raise LichessRateLimitError(15)
+
+    monkeypatch.setattr(fake, "fetch_puzzle_batch", rate_limited)
+    with pytest.raises(LichessRateLimitError):
+        await start_attempt(user["id"], fake, difficulty_bucket="mixed")
 
 
 def test_rating_buckets_use_200_point_bands():

@@ -211,7 +211,9 @@ class StudyGamesCheckRequest(BaseModel):
 
 class PuzzleStartRequest(BaseModel):
     angle: str | None = Field(default=None, max_length=32)
-    difficulty: Literal["mixed", "easier", "normal", "harder"] = "mixed"
+    difficulty: Literal[
+        "mixed", "easiest", "easier", "normal", "harder", "hardest"
+    ] = "mixed"
 
 
 class PuzzleMoveRequest(BaseModel):

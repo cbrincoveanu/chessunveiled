@@ -236,7 +236,7 @@ export function PuzzlesView() {
   const celebration = useMemo(() => {
     if (!result?.solved) return null;
     if (result.status === "mastered") {
-      return "Graduated! This puzzle earned a 45-day review interval.";
+      return `Mastered! Review interval is now ${result.interval_days} days.`;
     }
     if (result.first_sight) {
       return "First-sight solve! The puzzle is now in your Woodpecker queue.";
@@ -499,16 +499,19 @@ export function PuzzlesView() {
                     }
                     className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 disabled:opacity-50"
                   >
-                    <option value="mixed">Mixed (33% each)</option>
+                    <option value="mixed">Mixed (all levels)</option>
+                    <option value="easiest">Much easier</option>
                     <option value="easier">Easier</option>
                     <option value="normal">Normal</option>
                     <option value="harder">Harder</option>
+                    <option value="hardest">Much harder</option>
                   </select>
                 </label>
               </div>
               <p className="text-[11px] text-slate-500">
-                Pool puzzles are reused across users by position. Missing puzzles are fetched
-                with your Lichess token so they are calibrated to your rating.
+                Puzzles are selected from the shared pool near your puzzle rating for the
+                chosen level, with a safe Elo ceiling before Lichess is asked for a new
+                batch. Mixed samples all five levels, weighted toward your normal range.
               </p>
             </section>
 
@@ -624,6 +627,7 @@ export function PuzzlesView() {
                   <li>Solve within the hidden target time to build a fast streak.</li>
                   <li>Two fast solves move the puzzle to a 3-day confirmation interval.</li>
                   <li>A fast confirmation graduates it to a 45-day interval.</li>
+                  <li>Each subsequent fast review keeps expanding the interval.</li>
                   <li>Slow or missed attempts reset the fast streak and return tomorrow.</li>
                 </ol>
               </section>

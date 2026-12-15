@@ -14,7 +14,7 @@ const FEATURES = [
   {
     icon: Puzzle,
     title: "Speed-Gated tactics",
-    body: "Rolling Woodpecker cycles with a hidden clock and mixed-difficulty sampling. Two fast solves start a three-day confirmation, then graduate to a 45-day interval.",
+    body: "Rolling Woodpecker cycles with a hidden clock and rating-aware mixed difficulty. Two fast solves start a three-day confirmation, then the interval graduates to 45 days and keeps expanding with each fast review.",
   },
   {
     icon: Swords,

@@ -31,9 +31,11 @@ class LichessRateLimitError(RuntimeError):
         wait = f" Try again in about {retry_after} seconds." if retry_after else " Try again shortly."
         super().__init__(f"Lichess is rate-limiting puzzle requests.{wait}")
 DIFFICULTY_BY_BUCKET = {
+    "easiest": "easiest",
     "easier": "easier",
     "normal": "normal",
     "harder": "harder",
+    "hardest": "hardest",
 }
 
 

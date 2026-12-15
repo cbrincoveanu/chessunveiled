@@ -57,15 +57,24 @@ no lint/formatter configuration.
   return Lichess access tokens.
 - **Puzzle ingestion:** Lichess `initialPly` is zero-based. Normalize and validate
   the complete solution before writing to the shared pool; malformed legacy rows
-  are purged automatically. Mixed difficulty reuses any cached bucket, and
-  Lichess 429s are surfaced as 429s, never 500s.
+  are purged automatically. Support all five Lichess difficulty keys (`easiest`,
+  `easier`, `normal`, `harder`, `hardest`). Lichess 429s are surfaced as 429s,
+  never 500s.
 - **Puzzle clock:** `start_attempt` records the attempt but leaves `started` unset.
   The client calls `/{id}/ready` only after the trigger-move animation, and that
   is when server timing begins. Never reintroduce timing at attempt creation or
   mobile scrolling will consume the user's clock.
-- **Puzzle cache:** prefer cached positions near the rating, then ±500, before
-  fetching a Lichess batch. On a 429, fall back to any cached puzzle for the same
-  angle rather than failing the entire start request.
+- **Puzzle cache:** shared pool selection is rating-first, not bucket-first: the
+  `difficulty_bucket` column is relative to whoever fetched the puzzle, so use
+  the requester's `puzzle_rating` plus the difficulty band. Never let cached
+  high-rated puzzles leak to low-rated users; no selected puzzle may exceed the
+  user's rating by more than 750 points. Mixed samples all five weighted levels,
+  including an occasional much-easier confidence puzzle. On a 429 or empty fetch,
+  fall back only inside the safe widened band for the same angle before failing.
+- **Puzzle SRS:** mastered puzzles keep expanding on fast reviews (interval
+  doubling from 45 days, capped at 3650). Slow or missed reviews return to
+  learning at 1 day. First-sight Lichess rating diffs update the local
+  `puzzle_rating` used for cache banding.
 - **UI shape:** Tactics is the default tab. Openings contains Sparring, Overview,
   and Stats & Mastery; Analysis handles game checks. Keep `Overview` inside
   `TrainView` rather than restoring a top-level Repertoire tab.

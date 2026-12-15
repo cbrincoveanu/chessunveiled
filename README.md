@@ -10,7 +10,8 @@ the exact line you planned.
 
 - **Sign in with Lichess** using OAuth2 + PKCE — no passwords shared.
 - **Tactics:** first-sight transfer and rolling Woodpecker repetition, with
-  hidden timer/rating/themes until the reveal and mixed-difficulty sampling.
+  hidden timer/rating/themes until the reveal and rating-aware five-level
+  difficulty sampling (mixed, much easier, easier, normal, harder, much harder).
 - **Openings:** realistic or rusty-targeted sparring, an Overview with the merged
   FEN graph and Gap Finder, longitudinal Stats & Mastery, and a one-click
   annotated starter repertoire (White 1.e4, Black vs 1.e4, Black vs 1.d4).

@@ -16,14 +16,53 @@ from app.chess_utils import (
     parse_lichess_uci,
     turn_color,
 )
-from app.db import db_session, load_settings
+from app.db import db_session, load_settings, save_settings
 from app.lichess import LichessClient, LichessRateLimitError
 
 DEFAULT_BASE_MS = 8000
 DEFAULT_PER_PLY_MS = 3000
 FAST_MULTIPLIER = 1.25
+MAX_INTERVAL_DAYS = 3650
 ACTIVE_ATTEMPTS: dict[str, dict[str, Any]] = {}
 ATTEMPT_TTL_SECONDS = 7200
+
+DIFFICULTY_LEVELS = ("easiest", "easier", "normal", "harder", "hardest")
+# The shared pool stores puzzles fetched by users with very different ratings,
+# so the Lichess bucket label alone cannot be trusted for cache selection.
+# Selection is driven by absolute puzzle rating relative to the requesting
+# user's puzzle rating instead.
+DIFFICULTY_TARGET_OFFSETS: dict[str, int] = {
+    "easiest": -800,
+    "easier": -400,
+    "normal": 0,
+    "harder": 350,
+    "hardest": 700,
+}
+DIFFICULTY_RATING_BOUNDS: dict[str, tuple[int, int]] = {
+    "easiest": (-1100, -450),
+    "easier": (-650, -100),
+    "normal": (-250, 250),
+    "harder": (100, 600),
+    "hardest": (450, 750),
+}
+# Widened bands used only when Lichess rate-limits a fetch. They stay below the
+# user's rating for easy requests and never exceed +750 above it.
+DIFFICULTY_FALLBACK_BOUNDS: dict[str, tuple[int, int]] = {
+    "easiest": (-1100, -150),
+    "easier": (-650, 150),
+    "normal": (-350, 350),
+    "harder": (-150, 600),
+    "hardest": (-150, 750),
+}
+MIXED_WEIGHTS: dict[str, int] = {
+    "easiest": 15,
+    "easier": 25,
+    "normal": 30,
+    "harder": 20,
+    "hardest": 10,
+}
+MIN_PUZZLE_RATING = 600
+MAX_PUZZLE_RATING = 3200
 
 
 def _user_moves(solution: list[str]) -> int:
@@ -102,62 +141,131 @@ def _get_user_puzzle_rating(user_id: str) -> int:
     return int(settings.get("puzzle_rating") or 1500)
 
 
+def _clamp_rating(rating: int) -> int:
+    return max(MIN_PUZZLE_RATING, min(MAX_PUZZLE_RATING, int(rating)))
+
+
+def _difficulty_band(
+    user_rating: int, difficulty: str
+) -> tuple[int, int, int]:
+    """Return (low, high, target) puzzle ratings for a difficulty choice."""
+    low_offset, high_offset = DIFFICULTY_RATING_BOUNDS[difficulty]
+    low = _clamp_rating(user_rating + low_offset)
+    high = _clamp_rating(user_rating + high_offset)
+    if high < low:
+        high = low
+    target = _clamp_rating(user_rating + DIFFICULTY_TARGET_OFFSETS[difficulty])
+    target = max(low, min(high, target))
+    return low, high, target
+
+
+def _fallback_band(
+    user_rating: int, difficulty: str | None
+) -> tuple[int, int, int]:
+    """Safe widened band used only when Lichess is rate-limiting or fetched
+    puzzles do not land inside the requested band."""
+    if difficulty in DIFFICULTY_FALLBACK_BOUNDS:
+        low_offset, high_offset = DIFFICULTY_FALLBACK_BOUNDS[difficulty]
+        low = _clamp_rating(user_rating + low_offset)
+        high = _clamp_rating(user_rating + high_offset)
+        if high < low:
+            high = low
+        target = _clamp_rating(
+            user_rating + DIFFICULTY_TARGET_OFFSETS[difficulty]
+        )
+        target = max(low, min(high, target))
+        return low, high, target
+    return (
+        _clamp_rating(user_rating - 1100),
+        _clamp_rating(user_rating + 750),
+        _clamp_rating(user_rating),
+    )
+
+
+def _weighted_level_order() -> list[str]:
+    remaining = list(DIFFICULTY_LEVELS)
+    order: list[str] = []
+    while remaining:
+        picked = random.choices(
+            remaining, weights=[MIXED_WEIGHTS[level] for level in remaining], k=1
+        )[0]
+        order.append(picked)
+        remaining.remove(picked)
+    return order
+
+
+def _choose_mixed_level() -> str:
+    return _weighted_level_order()[0]
+
+
 def _select_pool_puzzle(
     user_id: str,
     user_rating: int,
     angle: str,
     difficulty_bucket: str | None,
     *,
-    rating_window: int | None = 250,
+    rating_bounds: tuple[int, int, int] | None = None,
 ) -> dict[str, Any] | None:
-    bucket_sql = ""
-    params: list[Any] = [user_id, angle]
-    if difficulty_bucket in ("easier", "normal", "harder"):
-        bucket_sql = "AND p.difficulty_bucket = %s"
-        params.append(difficulty_bucket)
-    rating_sql = ""
-    if rating_window is not None:
-        rating_sql = "AND p.rating BETWEEN %s AND %s"
-        params.extend([user_rating - rating_window, user_rating + rating_window])
-    params.append(user_rating)
+    if rating_bounds is None:
+        if difficulty_bucket in DIFFICULTY_RATING_BOUNDS:
+            rating_bounds = _difficulty_band(user_rating, difficulty_bucket)
+        else:
+            rating_bounds = _fallback_band(user_rating, difficulty_bucket)
+    low, high, target = rating_bounds
     with db_session() as conn:
-        row = conn.execute(
-            f"""
+        rows = conn.execute(
+            """
             SELECT p.*, s.attempts AS srs_attempts
             FROM puzzles p
             LEFT JOIN puzzle_srs s
               ON s.user_id = %s AND s.puzzle_id = p.puzzle_id
             WHERE s.puzzle_id IS NULL
               AND p.angle = %s
-              {bucket_sql}
               AND p.rating IS NOT NULL
-              {rating_sql}
-            ORDER BY abs(p.rating - %s) ASC, p.created_at DESC
-            LIMIT 12
+              AND p.rating BETWEEN %s AND %s
+            ORDER BY abs(p.rating - %s) ASC, random()
+            LIMIT 24
             """,
-            params,
-        ).fetchone()
-    return dict(row) if row else None
+            (user_id, angle, low, high, target),
+        ).fetchall()
+    if not rows:
+        return None
+    candidates = [dict(row) for row in rows[: min(len(rows), 12)]]
+    return random.choice(candidates)
 
 
-def _select_relaxed_pool_puzzle(
+def _select_pool_puzzle_for_choice(
     user_id: str,
     user_rating: int,
     angle: str,
-    difficulty_bucket: str | None,
+    difficulty_bucket: str,
 ) -> dict[str, Any] | None:
-    """Prefer a cached puzzle over another Lichess call."""
-    for window in (500, None):
-        candidate = _select_pool_puzzle(
-            user_id,
+    if difficulty_bucket == "mixed":
+        for level in _weighted_level_order():
+            candidate = _select_pool_puzzle(user_id, user_rating, angle, level)
+            if candidate is not None:
+                return candidate
+        return None
+    return _select_pool_puzzle(user_id, user_rating, angle, difficulty_bucket)
+
+
+def _select_fallback_pool_puzzle(
+    user_id: str,
+    user_rating: int,
+    angle: str,
+    difficulty_bucket: str,
+) -> dict[str, Any] | None:
+    """Pick a cached puzzle only inside the safe fallback band."""
+    return _select_pool_puzzle(
+        user_id,
+        user_rating,
+        angle,
+        None,
+        rating_bounds=_fallback_band(
             user_rating,
-            angle,
-            difficulty_bucket,
-            rating_window=window,
-        )
-        if candidate is not None:
-            return candidate
-    return None
+            None if difficulty_bucket == "mixed" else difficulty_bucket,
+        ),
+    )
 
 
 def _is_playable_puzzle(puzzle: dict[str, Any]) -> bool:
@@ -241,63 +349,59 @@ async def _ensure_pool(
 ) -> bool:
     """Enroll a global or freshly-fetched puzzle. Returns True when one is ready."""
     user_rating = _get_user_puzzle_rating(user_id)
-    pool_filter = None if difficulty_bucket == "mixed" else difficulty_bucket
-    candidate = _select_pool_puzzle(user_id, user_rating, angle, pool_filter)
-    if candidate is None:
-        candidate = _select_pool_puzzle(
-            user_id,
-            user_rating,
-            angle,
-            pool_filter,
-            rating_window=500,
-        )
+    candidate = _select_pool_puzzle_for_choice(
+        user_id, user_rating, angle, difficulty_bucket
+    )
     if candidate is not None:
         with db_session() as conn:
             _enroll(conn, user_id, _puzzle_dict(candidate))
         return True
 
     fetch_bucket = (
-        random.choice(["easier", "normal", "harder"])
+        _choose_mixed_level()
         if difficulty_bucket == "mixed"
         else difficulty_bucket
     )
     try:
         fetched = await lichess.fetch_puzzle_batch(angle, fetch_bucket, nb=30)
     except LichessRateLimitError:
-        # The shared position cache should keep the trainer usable even when
-        # Lichess throttles new puzzle batches. Prefer a cached puzzle from a
-        # neighboring difficulty bucket before surfacing the rate limit.
-        fallback = _select_relaxed_pool_puzzle(user_id, user_rating, angle, None)
+        # Prefer a cached puzzle inside the safe rating band rather than
+        # exposing the user to an unrelated high-rated puzzle or failing.
+        fallback = _select_fallback_pool_puzzle(
+            user_id, user_rating, angle, difficulty_bucket
+        )
         if fallback is None:
             raise
         with db_session() as conn:
             _enroll(conn, user_id, _puzzle_dict(fallback))
         return True
     if not fetched:
-        fallback = _select_relaxed_pool_puzzle(user_id, user_rating, angle, None)
+        fallback = _select_fallback_pool_puzzle(
+            user_id, user_rating, angle, difficulty_bucket
+        )
         if fallback is None:
             return False
         with db_session() as conn:
             _enroll(conn, user_id, _puzzle_dict(fallback))
         return True
     _store_puzzles(fetched)
-    # Take a near-rating puzzle from the freshly stored batch.
-    candidate = _select_pool_puzzle(user_id, user_rating, angle, pool_filter)
-    if candidate is None:
-        candidate = _select_relaxed_pool_puzzle(
-            user_id, user_rating, angle, pool_filter
+    # Prefer a freshly stored puzzle for the selected difficulty.
+    if fetch_bucket != difficulty_bucket:
+        candidate = _select_pool_puzzle(
+            user_id, user_rating, angle, fetch_bucket
+        )
+    else:
+        candidate = _select_pool_puzzle_for_choice(
+            user_id, user_rating, angle, difficulty_bucket
         )
     if candidate is None:
-        candidate = min(
-            fetched,
-            key=lambda item: abs(int(item.get("rating") or user_rating) - user_rating),
+        candidate = _select_pool_puzzle_for_choice(
+            user_id, user_rating, angle, difficulty_bucket
         )
-        with db_session() as conn:
-            row = conn.execute(
-                "SELECT * FROM puzzles WHERE puzzle_id = %s",
-                (candidate["puzzle_id"],),
-            ).fetchone()
-        candidate = dict(row) if row else None
+    if candidate is None:
+        candidate = _select_fallback_pool_puzzle(
+            user_id, user_rating, angle, difficulty_bucket
+        )
     if candidate is None:
         return False
     with db_session() as conn:
@@ -492,7 +596,10 @@ async def _finish_attempt(
         interval_days = 1
         if solved and fast:
             fast_streak += 1
-            if status == "confirming":
+            if status == "mastered":
+                current_interval = max(45, int(row["interval_days"] or 45))
+                interval_days = min(MAX_INTERVAL_DAYS, current_interval * 2)
+            elif status == "confirming":
                 status = "mastered"
                 interval_days = 45
             elif fast_streak >= 2:
@@ -600,6 +707,16 @@ async def _finish_attempt(
                 WHERE id = %s
                 """,
                 (rating_diff, attempt_row["id"]),
+            )
+        if rating_diff is not None:
+            current_rating = _get_user_puzzle_rating(user_id)
+            save_settings(
+                user_id,
+                {
+                    "puzzle_rating": max(
+                        400, min(3500, current_rating + int(rating_diff))
+                    )
+                },
             )
 
     ACTIVE_ATTEMPTS.pop(next((key for key, val in ACTIVE_ATTEMPTS.items() if val is attempt), ""), None)

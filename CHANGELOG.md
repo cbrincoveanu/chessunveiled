@@ -27,6 +27,11 @@ First public release.
 - Click-through solution replay on the tactics board, plus first-sight and
   target-beaten reward strips.
 - 200-point puzzle rating bands in Speed Stats.
+- Five tactics difficulty levels: Mixed, Much easier, Easier, Normal, Harder, and
+  Much harder.
+- Rating-aware shared-puzzle selection with safe Elo ceilings and an occasional
+  much-easier confidence puzzle in Mixed.
+- Expanding mastered-puzzle review intervals (45 → 90 → 180 → … days).
 - Shared, position-only Lichess Explorer and evaluation caches with poisoning
   protection.
 - Multi-stage Docker image, PostgreSQL/Caddy Compose stack, and GitHub Actions
@@ -44,6 +49,11 @@ First public release.
   ready on screen, so mobile scrolling no longer costs time.
 - Puzzle starts prefer cached positions before requesting a Lichess batch and
   fall back to cached puzzles when Lichess rate-limits a fetch.
+- Low-rated users no longer inherit high-rated puzzles from the shared cache;
+  cached selection respects the requester’s puzzle rating and the chosen
+  difficulty band.
+- Mastered puzzles keep expanding their review interval instead of cycling back
+  to a three-day confirmation.
 - Lichess puzzle `initialPly` handling now uses the correct zero-based index.
 - Malformed legacy puzzle-pool rows are validated and purged automatically.
 - Mixed puzzle difficulty reuses any suitable cached bucket and handles Lichess

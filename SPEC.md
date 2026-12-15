@@ -14,8 +14,8 @@ repertoire.
 
 ### Primary navigation
 
-1. **Tactics** — speed-gated Woodpecker SRS, mixed-difficulty sampling, and
-   first-sight transfer statistics.
+1. **Tactics** — speed-gated Woodpecker SRS, rating-aware five-level difficulty
+   sampling, and first-sight transfer statistics.
 2. **Openings** — Sparring, Overview (merged White/Black graph, Explorer, eval
    sidebar, conflict inspector, integrated Gap Finder), Stats & Mastery, and a
    one-click annotated beginner repertoire (White vs 1.e4, Black vs 1.e4,
@@ -151,16 +151,26 @@ every read, mutation, and poll.
   the timer only after that animation, so scrolling cannot consume puzzle time.
 - A correct fast solve increments `fast_streak`. Two consecutive fast solves move
   the puzzle to a three-day confirmation interval. A fast correct confirmation
-  graduates it to a 45-day interval. Slow correct answers return in one day and
-  reset the fast streak; failures return the next day.
+  graduates it to a 45-day interval; every subsequent fast review doubles the
+  mastered interval (45 → 90 → 180 → …), capped at 3650 days. Slow correct
+  answers return to learning in one day and reset the fast streak; failures return
+  the next day.
 - Recipes are “rolling”: repeated cycles retain best/last time and recompute the
   adaptive target.
 - First-sight attempts are reported to Lichess with the user’s own token, and the
-  rating difference is stored. Subsequent attempts are local repetition.
-- Pool replenishment first reuses cached global puzzles near the user’s rating
-  and not already enrolled, then fetches a personalized Lichess batch and inserts
-  with `ON CONFLICT (puzzle_id) DO NOTHING`. If Lichess rate-limits a fetch, any
-  suitable cached puzzle for the same angle is used before returning 429.
+  rating difference is stored and applied to the local `puzzle_rating` so cache
+  calibration stays current between logins.
+- Difficulty choices map to relative target bands around the user’s puzzle rating:
+  `easiest` (−800, much easier), `easier` (−400), `normal` (0), `harder` (+350),
+  and `hardest` (+700, much harder). Mixed samples all five levels with weights
+  favoring easier and normal puzzles (15/25/30/20/10).
+- Pool replenishment selects cached global puzzles by absolute rating band for the
+  requesting user rather than trusting the original fetcher’s difficulty label;
+  only if no cached puzzle fits does it fetch a Lichess batch and insert with
+  `ON CONFLICT (puzzle_id) DO NOTHING`. Hardest/mixed selections never exceed the
+  user’s rating by more than 750 points, so high-rated shared-cache puzzles cannot
+  leak to low-rated users. If Lichess rate-limits a fetch, a cached puzzle inside
+  the widened safe band is used before returning 429.
 - Speed Stats aggregates first-sight versus repeat performance in 200-point rating
   bands, compares the last 14 days with the preceding 14, and flags impulsive
   misses.
