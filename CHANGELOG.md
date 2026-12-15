@@ -32,8 +32,12 @@ First public release.
 - Multi-stage Docker image, PostgreSQL/Caddy Compose stack, and GitHub Actions
   CI/CD with multi-arch GHCR publishing and Hetzner deployment.
 
-### Fixed
+### Changed
 
+- New users now default to 3 out-of-book sparring moves and browser engine
+  depth 18.
+- The oldest of three Recent Study Notes is visually greyed out so note order is
+  easier to scan.
 - Repertoire conflict counts are now actionable: they open the conflict inspector,
   jump to the affected line, and list every contributing study and chapter.
 - The hidden tactics clock now starts only after the trigger-move animation is

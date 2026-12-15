@@ -88,7 +88,7 @@ export function TrainView({
   const [customStartFen, setCustomStartFen] = useState<string | null>(null);
   const [opponentMode, setOpponentMode] = useState<"realistic" | "rusty">("realistic");
   const [includeGaps, setIncludeGaps] = useState(false);
-  const [oobMoves, setOobMoves] = useState(settings?.out_of_book_moves ?? 5);
+  const [oobMoves, setOobMoves] = useState(settings?.out_of_book_moves ?? 3);
   const [sparringElo, setSparringElo] = useState(settings?.sparring_elo ?? 2000);
   const [setupOpen, setSetupOpen] = useState(true);
 
@@ -866,6 +866,7 @@ export function TrainView({
                 <div className="space-y-2">
                   {annotated.map((m, idx) => {
                     const isLatest = idx === annotated.length - 1;
+                    const isOldest = annotated.length === 3 && idx === 0;
                     const moveNum = Math.ceil(m.ply / 2);
                     const moveLabel = `${moveNum}${m.ply % 2 === 1 ? "." : "..."} ${m.san}`;
                     const isUser = m.actor === "user";
@@ -877,6 +878,8 @@ export function TrainView({
                             ? isUser
                               ? "bg-emerald-500/10 border-emerald-500/35 text-slate-100"
                               : "bg-sky-500/10 border-sky-500/35 text-slate-100"
+                            : isOldest
+                            ? "bg-slate-900/40 border-slate-800/70 text-slate-400 opacity-60"
                             : "bg-slate-900/60 border-slate-800 text-slate-300 opacity-80"
                         }`}
                       >

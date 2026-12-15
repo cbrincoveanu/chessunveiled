@@ -71,7 +71,7 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
     try {
       const evals = await evaluateAndContribute(
         [deviation.from_fen, deviation.to_fen],
-        settings?.browser_engine_depth ?? 16
+        settings?.browser_engine_depth ?? 18
       );
       const before = evals[deviation.from_fen];
       const after = evals[deviation.to_fen];

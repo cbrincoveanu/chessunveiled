@@ -45,9 +45,9 @@ GITHUB_REPOSITORY_URL = os.getenv(
 DEFAULT_SETTINGS: dict[str, object] = {
     "explorer_speeds": ["rapid", "classical"],
     "explorer_ratings": [1600, 1800, 2000, 2200, 2500],
-    "browser_engine_depth": 16,
+    "browser_engine_depth": 18,
     "sparring_elo": 2000,
-    "out_of_book_moves": 5,
+    "out_of_book_moves": 3,
     "gap_min_reach": 0.005,
     "gap_max_ply": 16,
     "gap_max_api_calls": 100,

@@ -223,7 +223,7 @@ export function RepertoireView({
     try {
       const res = await ensureEval(
         currentFen,
-        settings?.browser_engine_depth ?? 16
+        settings?.browser_engine_depth ?? 18
       );
       setEvalData(res);
     } catch {
