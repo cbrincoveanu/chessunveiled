@@ -85,7 +85,7 @@ export function PrivacyModal({
           <section className="space-y-1">
             <h3 className="font-semibold text-slate-100">Lichess requests</h3>
             <p>
-              Study sync, Explorer lookups, and personalized puzzle batches are made with
+              Study sync, Explorer lookups, and rating-aware puzzle batches are made with
               your own Lichess token. First-sight puzzle results are reported to Lichess as
               rated attempts. Explorer responses and engine evaluations are cached in a
               shared, cross-user cache keyed only by position; personal data is never placed

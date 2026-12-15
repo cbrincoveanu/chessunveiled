@@ -135,6 +135,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
     assert solved["themes"] == ["opening", "fork"]
     assert solved["synced_to_lichess"] is True
     assert solved["lichess_rating_diff"] == 7
+    assert solved["user_puzzle_rating"] == 1507
     assert solved["interval_days"] == 1
     assert solved["fast_streak"] == 1
     assert fake.reported[0]["results"][0]["rated"] is True
@@ -164,6 +165,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
     assert second_done["status"] == "confirming"
     assert second_done["interval_days"] == 3
     assert second_done["fast_streak"] == 2
+    assert second_done["user_puzzle_rating"] == 1507
     assert len(fake.reported) == 1  # only first-sight attempts are synced
 
     _set_due(user["id"], "p1", -1)

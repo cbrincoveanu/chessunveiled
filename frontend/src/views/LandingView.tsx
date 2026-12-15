@@ -49,9 +49,6 @@ export function LandingView({
               ♞
             </span>
             <span className="font-semibold tracking-tight">Chess Unveiled</span>
-            <span className="hidden sm:inline text-[10px] px-1.5 py-0.5 rounded-full border border-emerald-500/30 text-emerald-300 bg-emerald-500/10">
-              beta
-            </span>
           </div>
           <a
             href="/api/auth/login"

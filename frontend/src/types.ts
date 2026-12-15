@@ -636,6 +636,7 @@ export interface PuzzleResult {
   impulsive_fail: boolean;
   synced_to_lichess: boolean;
   lichess_rating_diff: number | null;
+  user_puzzle_rating: number;
   start_fen: string;
   pre_fen: string;
   user_color: Color;

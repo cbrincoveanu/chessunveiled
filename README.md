@@ -112,7 +112,7 @@ The suite covers PKCE login/callback, CSRF, user A vs user B isolation, account
 cascade deletion preserving shared caches, eval-cache poisoning rules,
 transpositions/conflicts, the Gap Finder, sparring with browser-supplied
 out-of-book moves and review, real-game deviations, and Woodpecker SRS
-graduation.
+graduation with expanding review intervals.
 
 ## Configuration
 

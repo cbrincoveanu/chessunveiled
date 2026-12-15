@@ -80,3 +80,5 @@ and `@vitejs/plugin-react` must move to adjacent major versions together.
 6. Deploy, then smoke-test Lichess login, study import, sparring, a Tactics puzzle,
    Overview/Gap Finder, and one Analysis flow.
 7. Confirm a recent database backup exists before tagging the release.
+8. Create the `v1.0.0` tag (for example `git tag -a v1.0.0 -m "Chess Unveiled v1.0.0"`)
+   and push it only after the deployed release passes the smoke test.

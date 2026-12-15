@@ -537,15 +537,24 @@ export function PuzzlesView() {
                       </p>
                     </div>
                   </div>
-                  {result.lichess_rating_diff !== null && (
-                    <span className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-emerald-300 tabular-nums">
-                      {result.lichess_rating_diff > 0 ? "+" : ""}
-                      {result.lichess_rating_diff} Lichess
-                    </span>
-                  )}
+                  <span className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-emerald-300 tabular-nums whitespace-nowrap">
+                    Lichess {result.user_puzzle_rating}
+                    {result.lichess_rating_diff !== null && (
+                      <span
+                        className={`ml-1 text-[10px] ${
+                          result.lichess_rating_diff >= 0
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                        }`}
+                      >
+                        ({result.lichess_rating_diff > 0 ? "+" : ""}
+                        {result.lichess_rating_diff})
+                      </span>
+                    )}
+                  </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 text-center">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
                     <div className="text-[10px] uppercase text-slate-500">Your time</div>
                     <div className="text-sm font-bold text-slate-100 tabular-nums">
@@ -562,6 +571,26 @@ export function PuzzlesView() {
                     <div className="text-[10px] uppercase text-slate-500">Puzzle rating</div>
                     <div className="text-sm font-bold text-slate-100 tabular-nums">
                       {result.rating ?? "—"}
+                    </div>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                    <div className="text-[10px] uppercase text-slate-500">
+                      Your Lichess rating
+                    </div>
+                    <div className="text-sm font-bold text-emerald-300 tabular-nums">
+                      {result.user_puzzle_rating}
+                      {result.lichess_rating_diff !== null && (
+                        <span
+                          className={`ml-1 text-[10px] font-semibold ${
+                            result.lichess_rating_diff >= 0
+                              ? "text-emerald-400"
+                              : "text-rose-400"
+                          }`}
+                        >
+                          ({result.lichess_rating_diff > 0 ? "+" : ""}
+                          {result.lichess_rating_diff})
+                        </span>
+                      )}
                     </div>
                   </div>
                 </div>

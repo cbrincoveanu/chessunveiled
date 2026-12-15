@@ -2,7 +2,7 @@
 
 All notable changes to Chess Unveiled are recorded here.
 
-## v1.0.0 — 2026-12-13
+## v1.0.0 — 2026-12-15
 
 First public release.
 
@@ -14,8 +14,10 @@ First public release.
   conflicts, Explorer data, eval sidebar, and the integrated Gap Finder.
 - Openings sparring: realistic and rusty-targeted opponents, client WASM
   out-of-book replies, Cloud-first review, CPL tags, and mastery dashboards.
-- Tactics: Speed-Gated Rolling Woodpecker puzzles, mixed difficulty, first-sight
-  Lichess sync, confirmation/graduation intervals, and speed statistics.
+- Tactics: Speed-Gated Rolling Woodpecker puzzles, five-level rating-aware
+  difficulty sampling (Mixed, Much easier, Easier, Normal, Harder, Much harder),
+  first-sight Lichess sync, confirmation/mastery intervals that keep expanding
+  on fast reviews, and speed statistics.
 - Game Analysis for recent Lichess games, OTB study PGNs, and pasted PGNs.
 - Tactics-first three-tab UI, account drawer, study importer, privacy/Impressum
   modal, footer, and mobile navigation.
@@ -26,9 +28,9 @@ First public release.
   prompt.
 - Click-through solution replay on the tactics board, plus first-sight and
   target-beaten reward strips.
+- Absolute Lichess puzzle rating shown alongside the rating change after a
+  puzzle attempt.
 - 200-point puzzle rating bands in Speed Stats.
-- Five tactics difficulty levels: Mixed, Much easier, Easier, Normal, Harder, and
-  Much harder.
 - Rating-aware shared-puzzle selection with safe Elo ceilings and an occasional
   much-easier confidence puzzle in Mixed.
 - Expanding mastered-puzzle review intervals (45 → 90 → 180 → … days).
@@ -47,16 +49,21 @@ First public release.
   jump to the affected line, and list every contributing study and chapter.
 - The hidden tactics clock now starts only after the trigger-move animation is
   ready on screen, so mobile scrolling no longer costs time.
+- The landing page no longer carries the pre-release `beta` badge.
+
+### Fixed
+
+- Lichess puzzle `initialPly` handling now uses the correct zero-based index.
+- Malformed legacy puzzle-pool rows are validated and purged automatically.
+- Mixed puzzle difficulty reuses any suitable cached puzzle and handles Lichess
+  429 rate limits gracefully.
 - Puzzle starts prefer cached positions before requesting a Lichess batch and
-  fall back to cached puzzles when Lichess rate-limits a fetch.
+  fall back to cached puzzles inside the safe rating band when Lichess
+  rate-limits a fetch.
 - Low-rated users no longer inherit high-rated puzzles from the shared cache;
   cached selection respects the requester’s puzzle rating and the chosen
   difficulty band.
 - Mastered puzzles keep expanding their review interval instead of cycling back
   to a three-day confirmation.
-- Lichess puzzle `initialPly` handling now uses the correct zero-based index.
-- Malformed legacy puzzle-pool rows are validated and purged automatically.
-- Mixed puzzle difficulty reuses any suitable cached bucket and handles Lichess
-  429 rate limits gracefully.
 - Puzzle solutions and results are shown prominently after every attempt.
 - Duplicate scanner requests for hidden files no longer receive the SPA shell.

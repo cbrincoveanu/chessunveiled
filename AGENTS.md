@@ -74,7 +74,8 @@ no lint/formatter configuration.
 - **Puzzle SRS:** mastered puzzles keep expanding on fast reviews (interval
   doubling from 45 days, capped at 3650). Slow or missed reviews return to
   learning at 1 day. First-sight Lichess rating diffs update the local
-  `puzzle_rating` used for cache banding.
+  `puzzle_rating` used for cache banding, and results include the updated
+  absolute `user_puzzle_rating`.
 - **UI shape:** Tactics is the default tab. Openings contains Sparring, Overview,
   and Stats & Mastery; Analysis handles game checks. Keep `Overview` inside
   `TrainView` rather than restoring a top-level Repertoire tab.

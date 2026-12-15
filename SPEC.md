@@ -2,7 +2,7 @@
 
 **Project:** Chess Unveiled (`https://chessunveiled.com`)
 **License:** GPL-3.0-or-later
-**Status:** v1 multi-user implementation
+**Status:** v1.0.0
 
 ## 1. Product
 
@@ -159,7 +159,8 @@ every read, mutation, and poll.
   adaptive target.
 - First-sight attempts are reported to Lichess with the user’s own token, and the
   rating difference is stored and applied to the local `puzzle_rating` so cache
-  calibration stays current between logins.
+  calibration stays current between logins. Results return the rating change and
+  the updated absolute `user_puzzle_rating` for display.
 - Difficulty choices map to relative target bands around the user’s puzzle rating:
   `easiest` (−800, much easier), `easier` (−400), `normal` (0), `harder` (+350),
   and `hardest` (+700, much harder). Mixed samples all five levels with weights

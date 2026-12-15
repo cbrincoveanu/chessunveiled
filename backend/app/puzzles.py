@@ -675,6 +675,7 @@ async def _finish_attempt(
 
     rating_diff = None
     synced = False
+    user_puzzle_rating = _get_user_puzzle_rating(user_id)
     if first_sight:
         rounds = await lichess.report_puzzle_results(
             str(puzzle.get("angle") or "mix"),
@@ -709,15 +710,10 @@ async def _finish_attempt(
                 (rating_diff, attempt_row["id"]),
             )
         if rating_diff is not None:
-            current_rating = _get_user_puzzle_rating(user_id)
-            save_settings(
-                user_id,
-                {
-                    "puzzle_rating": max(
-                        400, min(3500, current_rating + int(rating_diff))
-                    )
-                },
+            user_puzzle_rating = max(
+                400, min(3500, user_puzzle_rating + int(rating_diff))
             )
+            save_settings(user_id, {"puzzle_rating": user_puzzle_rating})
 
     ACTIVE_ATTEMPTS.pop(next((key for key, val in ACTIVE_ATTEMPTS.items() if val is attempt), ""), None)
     return {
@@ -741,6 +737,7 @@ async def _finish_attempt(
         "impulsive_fail": impulsive,
         "synced_to_lichess": synced,
         "lichess_rating_diff": rating_diff,
+        "user_puzzle_rating": user_puzzle_rating,
         "start_fen": puzzle["start_fen"],
         "pre_fen": puzzle["pre_fen"],
         "user_color": puzzle["user_color"],
