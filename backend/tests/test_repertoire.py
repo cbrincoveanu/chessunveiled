@@ -123,6 +123,23 @@ def test_conflict_detection(make_user):
     assert {move["move_san"] for move in conflicts[0]["moves"]} == {"Bd7", "c5"}
 
 
+def test_load_graph_adjacency_filters_by_study_and_chapter(make_user):
+    user = make_user("alice")
+    _seed(user["id"], "TEST1234", SAMPLE_PGN)
+    full = load_graph_adjacency(user["id"], "black")
+    study = load_graph_adjacency(user["id"], "black", study_id="TEST1234")
+    chapter = load_graph_adjacency(
+        user["id"], "black", study_id="TEST1234", chapter_id="TEST1234:chap0001"
+    )
+    assert study
+    assert set(study) == set(full)
+    assert chapter
+    assert {edge["move_san"] for edge in full[_fen_after([])]} == {"e4", "d4"}
+    assert {edge["move_san"] for edge in chapter[_fen_after([])]} == {"e4"}
+    chapter_edges = chapter[_fen_after(["e4", "e6", "d4", "d5", "e5"])]
+    assert {edge["move_san"] for edge in chapter_edges} == {"Bd7"}
+
+
 def test_two_users_import_same_public_study_independently(make_user):
     alice = make_user("alice")
     bob = make_user("bob")

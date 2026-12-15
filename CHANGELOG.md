@@ -66,4 +66,7 @@ First public release.
 - Mastered puzzles keep expanding their review interval instead of cycling back
   to a three-day confirmation.
 - Puzzle solutions and results are shown prominently after every attempt.
+- Starting sparring from a specific Stats & Mastery chapter or study-scoped
+  Overview/analysis view no longer returns HTTP 500 (fixed SQL parameter binding
+  in the filtered repertoire graph query).
 - Duplicate scanner requests for hidden files no longer receive the SPA shell.

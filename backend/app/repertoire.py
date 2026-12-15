@@ -421,8 +421,9 @@ def load_graph_adjacency(
     study_id: str | None = None,
     chapter_id: str | None = None,
 ) -> dict[str, list[dict[str, Any]]]:
-    filters = ["m.user_id = %s", "m.color = %s"]
-    params: list[Any] = [user_id, color]
+    # Parameters must follow SQL placeholder order: JOIN source filters first,
+    # then WHERE user/color filters.
+    params: list[Any] = []
     source_filter = [
         "s.user_id = m.user_id",
         "s.color = m.color",
@@ -435,6 +436,8 @@ def load_graph_adjacency(
     if chapter_id:
         source_filter.append("s.chapter_id = %s")
         params.append(chapter_id)
+    filters = ["m.user_id = %s", "m.color = %s"]
+    params.extend([user_id, color])
 
     sql = f"""
         SELECT

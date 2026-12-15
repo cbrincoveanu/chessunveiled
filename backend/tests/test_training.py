@@ -232,6 +232,37 @@ def test_training_dashboard_tiers_and_trouble_spots(make_user):
     assert len(dashboard["overview"]["activity_14d"]) == 14
 
 
+def test_spar_from_chapter_starts_session(
+    make_user, session_cookie, csrf, monkeypatch
+):
+    import app.main as main_module
+
+    user = make_user("alice")
+    _seed(user["id"], "TEST1234", PGN)
+    fake = FakeLichess()
+    monkeypatch.setattr(main_module, "_client", lambda _user: fake)
+    name, token = session_cookie(user["id"])
+    with TestClient(app) as client:
+        client.cookies.set(name, token)
+        response = client.post(
+            "/api/training/start",
+            headers=csrf,
+            json={
+                "color": "black",
+                "study_id": "TEST1234",
+                "chapter_id": "TEST1234:chap0001",
+                "opponent_mode": "rusty",
+            },
+        )
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["study_id"] == "TEST1234"
+    assert payload["chapter_id"] == "TEST1234:chap0001"
+    assert payload["history"]
+    assert payload["history"][0]["actor"] == "opponent"
+    assert payload["history"][0]["in_book"] is True
+
+
 def test_training_session_api_is_user_isolated(
     make_user, session_cookie, csrf
 ):
