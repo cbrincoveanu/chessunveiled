@@ -188,7 +188,10 @@ def test_account_deletion_cascades_all_user_rows(
             """
             INSERT INTO puzzles
                 (puzzle_id, pre_fen, start_fen, user_color, solution_json)
-            VALUES ('shared-puzzle', 'fen', 'fen', 'white', '[]'::jsonb)
+            VALUES ('shared-puzzle',
+                    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -',
+                    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -',
+                    'white', '["e2e4"]'::jsonb)
             ON CONFLICT (puzzle_id) DO NOTHING
             """
         )
@@ -282,7 +285,10 @@ def test_logout_and_account_deletion_preserve_shared_caches(
             """
             INSERT INTO puzzles
                 (puzzle_id, pre_fen, start_fen, user_color, solution_json, rating)
-            VALUES ('p1', 'fen', 'fen', 'white', '["e2e4"]'::jsonb, 1500)
+            VALUES ('p1',
+                    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -',
+                    'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq -',
+                    'white', '["e2e4"]'::jsonb, 1500)
             """
         )
 

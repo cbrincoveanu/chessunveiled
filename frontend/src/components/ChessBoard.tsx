@@ -169,7 +169,7 @@ export function ChessBoard({
   };
 
   return (
-    <div className="relative w-full max-w-[min(100vw-1rem,520px)] mx-auto aspect-square">
+    <div className="relative board-frame aspect-square">
       <div ref={containerRef} className="w-full h-full" />
 
       {pendingPromo && (

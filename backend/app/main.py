@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import mimetypes
 import uuid
 from contextlib import asynccontextmanager
@@ -16,6 +17,7 @@ from app.analysis import load_analysis_snapshot, run_gap_finder
 from app.auth import require_user, user_token
 from app.chess_utils import START_NORM_FEN, extract_study_id, normalize_fen
 from app.config import (
+    COOKIE_SECURE,
     EXAMPLE_STUDIES,
     FRONTEND_DIST_DIR,
     GITHUB_REPOSITORY_URL,
@@ -24,6 +26,7 @@ from app.config import (
     OPERATOR_CONTACT_EMAIL,
     OPERATOR_NAME,
     PUBLIC_BASE_URL,
+    SECRET_KEY,
 )
 from app.db import (
     close_pool,
@@ -37,6 +40,7 @@ from app.eval_cache import contribute_evals, lookup_batch, lookup_eval
 from app.game_check import check_game_pgn, check_multi_game_pgn
 from app.lichess import LichessClient, LichessRateLimitError
 from app.puzzles import (
+    _purge_invalid_pool,
     mark_attempt_ready,
     reveal_attempt,
     speed_stats,
@@ -61,16 +65,22 @@ from app.training import MissingEvalsError, TrainingManager
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("text/javascript", ".js")
 
+logger = logging.getLogger(__name__)
 training_manager = TrainingManager()
 analysis_jobs: dict[str, dict[str, Any]] = {}
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if COOKIE_SECURE and SECRET_KEY == "dev-only-change-me-before-deploying":
+        logger.warning(
+            "SECRET_KEY is using the development default while COOKIE_SECURE is enabled."
+        )
     try:
         wait_for_db(timeout_seconds=10.0)
+        _purge_invalid_pool()
     except Exception:
-        pass
+        logger.warning("Startup DB readiness check or legacy puzzle cleanup failed.", exc_info=True)
     yield
     close_pool()
 

@@ -32,3 +32,18 @@ cg-board {
 .safe-bottom {
   padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
+
+/* Keep the board and its adjacent controls sized cleanly on short mobile
+   viewports (e.g. older iPhones) so solutions and action buttons stay visible. */
+.board-frame {
+  width: 100%;
+  max-width: min(calc(100vw - 1rem), 52vh, 520px);
+  max-width: min(calc(100vw - 1rem), 52dvh, 520px);
+  margin-inline: auto;
+}
+
+@media (min-width: 768px) {
+  .board-frame {
+    max-width: 520px;
+  }
+}

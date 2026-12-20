@@ -442,7 +442,6 @@ async def start_attempt(
     difficulty_bucket: str = "mixed",
 ) -> dict[str, Any]:
     _prune_active_attempts()
-    _purge_invalid_pool()
     settings = load_settings(user_id)
     selected_angle = angle or str(settings.get("puzzle_angle") or "mix")
     with db_session() as conn:
@@ -472,11 +471,11 @@ async def start_attempt(
                 FROM puzzle_srs s
                 JOIN puzzles p ON p.puzzle_id = s.puzzle_id
                 WHERE s.user_id = %s AND s.due_at <= now()
-                  AND p.angle = %s
+                  AND (%s = 'mix' OR p.angle = %s)
                 ORDER BY s.due_at ASC
                 LIMIT 1
                 """,
-                (user_id, selected_angle),
+                (user_id, selected_angle, selected_angle),
             ).fetchone()
     if due is None:
         raise ValueError("No puzzles available right now.")

@@ -584,7 +584,7 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
               shapes={shapes}
             />
 
-            <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto flex items-center justify-between gap-1.5">
+            <div className="board-frame flex items-center justify-between gap-1.5">
               <div className="flex items-center gap-1">
                 <button
                   onClick={() => setCurrentIdx(-1)}
@@ -718,14 +718,6 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
                           </span>
                         )}
                     </span>
-                    {result.deviation.eval_after_expected && (
-                      <span>
-                        Book eval:{" "}
-                        <strong className="text-emerald-300">
-                          {result.deviation.eval_after_expected}
-                        </strong>
-                      </span>
-                    )}
                     {result.deviation.best_move_san && (
                       <span>
                         Engine best:{" "}

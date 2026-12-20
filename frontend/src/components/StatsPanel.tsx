@@ -147,8 +147,8 @@ export function StatsPanel({ color, onColorChange, onLaunchTraining }: StatsPane
                   {ov.mastery_pct.toFixed(0)}%
                 </span>
                 <span className="text-xs text-slate-400">
-                  {ov.mastered} mastered · {ov.learning} learning · {ov.problematic} needs work ·{" "}
-                  {ov.unseen} unseen
+                  {ov.mastered} mastered · {ov.learning} learning · {ov.rusty} rusty ·{" "}
+                  {ov.problematic} needs work · {ov.unseen} unseen
                 </span>
               </div>
             </div>

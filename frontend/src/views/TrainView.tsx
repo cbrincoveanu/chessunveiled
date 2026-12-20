@@ -64,7 +64,7 @@ export function TrainView({
       if (summary.black.total_edges > 0 && summary.white.total_edges === 0) return "black";
       if (summary.white.total_edges > 0 && summary.black.total_edges === 0) return "white";
     }
-    return "black";
+    return "white";
   }, [summary]);
 
   const [trainTab, setTrainTab] = useState<"sparring" | "overview" | "stats">("sparring");
@@ -304,7 +304,8 @@ export function TrainView({
         await evaluateAndContribute(
           prepared.missing,
           prepared.depth,
-          (done, total, label) => setReviewProgress(`${label}`)
+          (_done, _total, label) => setReviewProgress(`${label}`),
+          { skipCloudLookup: true }
         );
       }
       setReviewProgress("Computing centipawn loss and saving the round…");
@@ -525,7 +526,7 @@ export function TrainView({
         {/* Left Column: Board & Quick Actions */}
         <div className="min-w-0 w-full space-y-2.5">
           {/* Compact Status Bar above board */}
-          <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto flex items-center justify-between gap-2">
+          <div className="board-frame flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               {session ? (
                 <>
@@ -587,7 +588,7 @@ export function TrainView({
 
           {/* Action buttons right below board */}
           {session && (
-            <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto flex flex-wrap items-center gap-2">
+            <div className="board-frame flex flex-wrap items-center gap-2">
               {session.phase === "in_book" && (
                 <>
                   <button

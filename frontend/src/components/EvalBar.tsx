@@ -20,7 +20,7 @@ export function EvalBar({ cp, mate, label, depth, source, orientation }: EvalBar
   const leftPct = orientation === "white" ? whitePct : 100 - whitePct;
 
   return (
-    <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto flex items-center gap-2">
+    <div className="board-frame flex items-center gap-2">
       <div className="relative flex-1 h-4 rounded-full overflow-hidden bg-slate-800 border border-slate-700/80">
         <div
           className={`h-full transition-all duration-300 ${

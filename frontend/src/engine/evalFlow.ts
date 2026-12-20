@@ -37,17 +37,23 @@ export async function ensureEval(
 export async function evaluateAndContribute(
   fens: string[],
   depth: number,
-  onProgress?: (done: number, total: number, label: string) => void
+  onProgress?: (done: number, total: number, label: string) => void,
+  options?: { skipCloudLookup?: boolean }
 ): Promise<Record<string, EvalData>> {
   const unique = [...new Set(fens)];
   const evaluations: EvalData[] = [];
+  const skipCloud = Boolean(options?.skipCloudLookup);
   for (let index = 0; index < unique.length; index += 1) {
     onProgress?.(index, unique.length, `Analyzing position ${index + 1}/${unique.length} in your browser…`);
-    const cloud = await api.evalPosition(unique[index], depth);
-    if (cloud.eval) {
-      evaluations.push(cloud.eval);
-    } else {
+    if (skipCloud) {
       evaluations.push(await getBrowserEngine().evaluatePosition(unique[index], depth));
+    } else {
+      const cloud = await api.evalPosition(unique[index], depth);
+      if (cloud.eval) {
+        evaluations.push(cloud.eval);
+      } else {
+        evaluations.push(await getBrowserEngine().evaluatePosition(unique[index], depth));
+      }
     }
     onProgress?.(index + 1, unique.length, `Analyzed ${index + 1}/${unique.length}`);
   }

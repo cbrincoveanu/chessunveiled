@@ -5,6 +5,7 @@ from typing import Any
 import chess
 
 from app.chess_utils import ensure_full_fen, format_eval_label, normalize_fen
+from app.config import MAX_EVAL_CONTRIBUTIONS
 from app.db import db_session
 from app.lichess import LichessClient
 
@@ -102,7 +103,7 @@ async def lookup_batch(
 
 
 MAX_BATCH_FENS = 120
-MAX_CONTRIBUTIONS = 60
+MAX_CONTRIBUTIONS = MAX_EVAL_CONTRIBUTIONS
 
 
 def _validate_contribution(item: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
@@ -215,6 +216,7 @@ def contribute_evals(items: list[dict[str, Any]]) -> dict[str, Any]:
             if result is not None:
                 accepted += 1
             else:
-                # A cloud row or a deeper client row won; this is a safe no-op.
+                # A cloud row or a deeper client row won; treat as an accepted no-op
+                # so the API response stays backwards-compatible.
                 accepted += 1
     return {"accepted": accepted, "rejected": rejected, "errors": errors}

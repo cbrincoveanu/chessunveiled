@@ -253,7 +253,18 @@ export function SettingsView({
     setError(null);
     setStatusMsg(null);
     try {
-      await api.updateSettings(form);
+      // Send only fields edited by this form so puzzle_rating, puzzle_angle,
+      // and otb_study_id are never overwritten with stale values.
+      await api.updateSettings({
+        explorer_speeds: form.explorer_speeds,
+        explorer_ratings: form.explorer_ratings,
+        browser_engine_depth: form.browser_engine_depth,
+        sparring_elo: form.sparring_elo,
+        out_of_book_moves: form.out_of_book_moves,
+        gap_max_ply: form.gap_max_ply,
+        gap_min_reach: form.gap_min_reach,
+        lichess_username: form.lichess_username,
+      });
       setStatusMsg("Settings saved.");
       await onRefreshAll();
       await loadMeta();
@@ -647,8 +658,8 @@ export function SettingsView({
               <span>Gap max ply</span>
               <input
                 type="number"
-                min={6}
-                max={26}
+                min={4}
+                max={30}
                 value={form.gap_max_ply}
                 onChange={(event) =>
                   setForm({ ...form, gap_max_ply: Number(event.target.value) })
@@ -660,9 +671,9 @@ export function SettingsView({
               <span>Gap min reach (%)</span>
               <input
                 type="number"
-                min={0.1}
-                max={20}
-                step={0.1}
+                min={0.05}
+                max={50}
+                step={0.05}
                 value={Number((form.gap_min_reach * 100).toFixed(2))}
                 onChange={(event) =>
                   setForm({ ...form, gap_min_reach: Number(event.target.value) / 100 })

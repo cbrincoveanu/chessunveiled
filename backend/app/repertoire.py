@@ -537,13 +537,18 @@ def detect_conflicts(
     for fen, edges in adjacency.items():
         if turn_color(fen) != color or len(edges) <= 1:
             continue
-        path = paths.get(fen, [])
+        path = paths.get(fen)
+        line_san = (
+            format_line_san([step["san"] for step in path])
+            if path is not None
+            else "(Unreachable from start)"
+        )
         conflicts.append(
             {
                 "norm_fen": fen,
                 "full_fen": ensure_full_fen(fen),
-                "line_san": format_line_san([step["san"] for step in path]),
-                "path": path,
+                "line_san": line_san,
+                "path": path or [],
                 "lichess_url": fen_to_lichess_analysis_url(fen, color),
                 "moves": [
                     {

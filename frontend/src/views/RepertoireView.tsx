@@ -291,7 +291,7 @@ export function RepertoireView({
         {/* Left: Board + Controls */}
         <div className="min-w-0 w-full space-y-2.5">
           {/* Top bar: Color + Study Filter + Conflicts pill */}
-          <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto flex items-center gap-2 flex-wrap">
+          <div className="board-frame flex items-center gap-2 flex-wrap">
             <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5">
               {(["white", "black"] as const).map((c) => (
                 <button
@@ -314,7 +314,10 @@ export function RepertoireView({
 
             <select
               value={studyId}
-              onChange={(e) => setStudyId(e.target.value)}
+              onChange={(e) => {
+                setStudyId(e.target.value);
+                setSteps([]);
+              }}
               className="flex-1 min-w-[130px] bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs text-slate-200"
             >
               <option value="">All {color} studies</option>
@@ -373,7 +376,7 @@ export function RepertoireView({
           />
 
           {/* Board controls */}
-          <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto flex items-center gap-1.5 flex-wrap">
+          <div className="board-frame flex items-center gap-1.5 flex-wrap">
             <button
               onClick={() => setSteps([])}
               disabled={steps.length === 0}

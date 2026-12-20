@@ -198,50 +198,58 @@ class LichessClient:
             f"&moves=16&topGames=0&recentGames=0&fen={quote(full_fen)}"
         )
 
+        # Hold the global lock only long enough to re-check the cache and reserve
+        # a polite request slot; network I/O and 429 retry sleeps run unlocked so
+        # one rate-limited user never blocks Explorer calls for everyone else.
         async with self._global_explorer_lock:
             cached = self.get_cached_explorer(norm_fen, speeds, ratings)
             if cached is not None:
                 return cached, True
-            elapsed = time.monotonic() - type(self)._last_global_explorer_call
-            if elapsed < self._min_global_interval:
-                await asyncio.sleep(self._min_global_interval - elapsed)
-            type(self)._last_global_explorer_call = time.monotonic()
-            await self._polite_explorer_wait()
+            now = time.monotonic()
+            scheduled = max(
+                now,
+                type(self)._last_global_explorer_call + self._min_global_interval,
+            )
+            type(self)._last_global_explorer_call = scheduled
+            wait_seconds = scheduled - now
+        if wait_seconds > 0:
+            await asyncio.sleep(wait_seconds)
+        await self._polite_explorer_wait()
 
-            data: dict[str, Any] | None = None
-            async with httpx.AsyncClient(timeout=20.0) as client:
-                for attempt in range(3):
-                    resp = await client.get(url, headers=self._auth_headers("application/json"))
-                    if resp.status_code == 200:
-                        data = self._compact_explorer_payload(resp.json(), norm_fen)
-                        break
-                    if resp.status_code == 429:
-                        retry_after = float(resp.headers.get("Retry-After", "2.0"))
-                        await asyncio.sleep(min(max(retry_after, 1.5), 10.0) * (attempt + 1))
-                        continue
-                    if resp.status_code in (401, 403):
-                        raise PermissionError(
-                            "Lichess Explorer returned Unauthorized. Reconnect your Lichess account."
-                        )
-                    if resp.status_code >= 500:
-                        await asyncio.sleep(1.5 * (attempt + 1))
-                        continue
-                    resp.raise_for_status()
-
-            if data is not None:
-                with db_session() as conn:
-                    conn.execute(
-                        """
-                        INSERT INTO explorer_cache
-                            (cache_key, norm_fen, speeds, ratings, response_json, fetched_at)
-                        VALUES (%s, %s, %s, %s, %s, now())
-                        ON CONFLICT (cache_key) DO UPDATE SET
-                            response_json = EXCLUDED.response_json,
-                            fetched_at = now()
-                        """,
-                        (key, norm_fen, sp, rt, Jsonb(data)),
+        data: dict[str, Any] | None = None
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            for attempt in range(3):
+                resp = await client.get(url, headers=self._auth_headers("application/json"))
+                if resp.status_code == 200:
+                    data = self._compact_explorer_payload(resp.json(), norm_fen)
+                    break
+                if resp.status_code == 429:
+                    retry_after = float(resp.headers.get("Retry-After", "2.0"))
+                    await asyncio.sleep(min(max(retry_after, 1.5), 10.0) * (attempt + 1))
+                    continue
+                if resp.status_code in (401, 403):
+                    raise PermissionError(
+                        "Lichess Explorer returned Unauthorized. Reconnect your Lichess account."
                     )
-            return data, False
+                if resp.status_code >= 500:
+                    await asyncio.sleep(1.5 * (attempt + 1))
+                    continue
+                resp.raise_for_status()
+
+        if data is not None:
+            with db_session() as conn:
+                conn.execute(
+                    """
+                    INSERT INTO explorer_cache
+                        (cache_key, norm_fen, speeds, ratings, response_json, fetched_at)
+                    VALUES (%s, %s, %s, %s, %s, now())
+                    ON CONFLICT (cache_key) DO UPDATE SET
+                        response_json = EXCLUDED.response_json,
+                        fetched_at = now()
+                    """,
+                    (key, norm_fen, sp, rt, Jsonb(data)),
+                )
+        return data, False
 
     @staticmethod
     def _compact_explorer_payload(
