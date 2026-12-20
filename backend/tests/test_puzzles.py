@@ -691,4 +691,83 @@ async def test_adaptive_target_floor_and_speed_stats_weekly_trend(make_user):
     assert stats["bands"][0]["first_median_ms"] is not None
 
 
+@pytest.mark.asyncio
+async def test_interleaves_fresh_puzzle_after_three_repeats_with_backlog(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles(rating=1500)
+    # Seed 5 due repeats and 1 unseen puzzle in the global pool.
+    for idx in range(5):
+        pid = f"due{idx}"
+        _insert_puzzle(pid, rating=1500)
+        with db_session() as conn:
+            conn.execute(
+                """
+                INSERT INTO puzzle_srs
+                    (user_id, puzzle_id, attempts, wins, baseline_ms, target_ms,
+                     fast_threshold_ms, due_at)
+                VALUES (%s, %s, 1, 1, 14000, 14000, 17500, now() - interval '1 hour')
+                """,
+                (user["id"], pid),
+            )
+    _insert_puzzle("fresh0", rating=1500)
+    # Record 3 consecutive repeat attempts.
+    with db_session() as conn:
+        for idx in range(3):
+            conn.execute(
+                """
+                INSERT INTO puzzle_attempts
+                    (user_id, puzzle_id, attempt_no, is_first_sight, solved,
+                     elapsed_ms, user_plies, ms_per_ply, difficulty_bucket)
+                VALUES (%s, %s, 2, FALSE, TRUE, 5000, 2, 2500.0, 'normal')
+                """,
+                (user["id"], f"due{idx}"),
+            )
+
+    started = await start_attempt(user["id"], fake, difficulty_bucket="mixed")
+    assert started["puzzle_id"] == "fresh0"
+    assert started["first_sight"] is True
+    assert fake.fetch_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_interleave_falls_back_to_due_puzzle_on_rate_limit(
+    make_user, monkeypatch
+):
+    user = make_user("alice")
+    fake = FakePuzzles(rating=1500)
+    for idx in range(5):
+        pid = f"due{idx}"
+        _insert_puzzle(pid, rating=1500)
+        with db_session() as conn:
+            conn.execute(
+                """
+                INSERT INTO puzzle_srs
+                    (user_id, puzzle_id, attempts, wins, baseline_ms, target_ms,
+                     fast_threshold_ms, due_at)
+                VALUES (%s, %s, 1, 1, 14000, 14000, 17500, now() - interval '1 hour')
+                """,
+                (user["id"], pid),
+            )
+    with db_session() as conn:
+        for idx in range(3):
+            conn.execute(
+                """
+                INSERT INTO puzzle_attempts
+                    (user_id, puzzle_id, attempt_no, is_first_sight, solved,
+                     elapsed_ms, user_plies, ms_per_ply, difficulty_bucket)
+                VALUES (%s, %s, 2, FALSE, TRUE, 5000, 2, 2500.0, 'normal')
+                """,
+                (user["id"], f"due{idx}"),
+            )
+
+    async def rate_limited(*args, **kwargs):
+        raise LichessRateLimitError(15)
+
+    monkeypatch.setattr(fake, "fetch_puzzle_batch", rate_limited)
+    started = await start_attempt(user["id"], fake, difficulty_bucket="mixed")
+    assert started["puzzle_id"].startswith("due")
+    assert started["first_sight"] is False
+
+
+
 

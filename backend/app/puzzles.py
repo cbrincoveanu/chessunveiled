@@ -24,6 +24,8 @@ DEFAULT_BASE_MS = 8000
 DEFAULT_PER_PLY_MS = 3000
 FAST_MULTIPLIER = 1.25
 MAX_INTERVAL_DAYS = 3650
+INTERLEAVE_REPEAT_RUN = 3
+INTERLEAVE_MIN_DUE = 5
 ACTIVE_ATTEMPTS: dict[str, dict[str, Any]] = {}
 ATTEMPT_TTL_SECONDS = 7200
 
@@ -437,6 +439,36 @@ def _elapsed_ms(attempt: dict[str, Any]) -> int:
     return max(1, int((time.monotonic() - started) * 1000))
 
 
+def _should_interleave_new_puzzle(user_id: str, selected_angle: str) -> bool:
+    """Mix in one fresh puzzle after 3 repeats in a row when a backlog exists."""
+    with db_session() as conn:
+        due_row = conn.execute(
+            """
+            SELECT COUNT(*) AS n
+            FROM puzzle_srs s
+            JOIN puzzles p ON p.puzzle_id = s.puzzle_id
+            WHERE s.user_id = %s AND s.due_at <= now()
+              AND (%s = 'mix' OR p.angle = %s)
+            """,
+            (user_id, selected_angle, selected_angle),
+        ).fetchone()
+        if not due_row or int(due_row["n"] or 0) < INTERLEAVE_MIN_DUE:
+            return False
+        recent = conn.execute(
+            """
+            SELECT is_first_sight
+            FROM puzzle_attempts
+            WHERE user_id = %s
+            ORDER BY created_at DESC, id DESC
+            LIMIT %s
+            """,
+            (user_id, INTERLEAVE_REPEAT_RUN),
+        ).fetchall()
+    return len(recent) >= INTERLEAVE_REPEAT_RUN and not any(
+        bool(row["is_first_sight"]) for row in recent
+    )
+
+
 async def start_attempt(
     user_id: str,
     lichess: LichessClient,
@@ -447,20 +479,42 @@ async def start_attempt(
     _prune_active_attempts()
     settings = load_settings(user_id)
     selected_angle = angle or str(settings.get("puzzle_angle") or "mix")
-    with db_session() as conn:
-        due = conn.execute(
-            """
-            SELECT p.*, s.attempts AS srs_attempts, s.best_ms, s.target_ms,
-                   s.fast_threshold_ms
-            FROM puzzle_srs s
-            JOIN puzzles p ON p.puzzle_id = s.puzzle_id
-            WHERE s.user_id = %s AND s.due_at <= now()
-              AND (%s = 'mix' OR p.angle = %s)
-            ORDER BY s.due_at ASC
-            LIMIT 1
-            """,
-            (user_id, selected_angle, selected_angle),
-        ).fetchone()
+    due = None
+    if _should_interleave_new_puzzle(user_id, selected_angle):
+        try:
+            if await _ensure_pool(user_id, lichess, selected_angle, difficulty_bucket):
+                with db_session() as conn:
+                    due = conn.execute(
+                        """
+                        SELECT p.*, s.attempts AS srs_attempts, s.best_ms, s.target_ms,
+                               s.fast_threshold_ms
+                        FROM puzzle_srs s
+                        JOIN puzzles p ON p.puzzle_id = s.puzzle_id
+                        WHERE s.user_id = %s AND s.attempts = 0 AND s.due_at <= now()
+                          AND (%s = 'mix' OR p.angle = %s)
+                        ORDER BY s.due_at DESC
+                        LIMIT 1
+                        """,
+                        (user_id, selected_angle, selected_angle),
+                    ).fetchone()
+        except LichessRateLimitError:
+            # Never fail a session when the user already has due repeats waiting.
+            due = None
+    if due is None:
+        with db_session() as conn:
+            due = conn.execute(
+                """
+                SELECT p.*, s.attempts AS srs_attempts, s.best_ms, s.target_ms,
+                       s.fast_threshold_ms
+                FROM puzzle_srs s
+                JOIN puzzles p ON p.puzzle_id = s.puzzle_id
+                WHERE s.user_id = %s AND s.due_at <= now()
+                  AND (%s = 'mix' OR p.angle = %s)
+                ORDER BY s.due_at ASC
+                LIMIT 1
+                """,
+                (user_id, selected_angle, selected_angle),
+            ).fetchone()
     if due is None:
         if not await _ensure_pool(user_id, lichess, selected_angle, difficulty_bucket):
             raise ValueError(
