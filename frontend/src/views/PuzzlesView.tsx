@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { api } from "../api";
 import { ChessBoard } from "../components/ChessBoard";
+import { shouldIgnoreKeyEvent } from "../keyboard";
 import type {
   Color,
   PuzzleProgress,
@@ -189,6 +190,41 @@ export function PuzzlesView() {
       .catch((err) => setError(err instanceof Error ? err.message : "Could not load speed stats"))
       .finally(() => setStatsLoading(false));
   }, [subTab, result]);
+
+  useEffect(() => {
+    if (subTab !== "puzzles") return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (shouldIgnoreKeyEvent(event)) return;
+      if (result) {
+        const total = result.solution_uci.length;
+        const current = reviewPly ?? total;
+        if (event.key === " " || event.key === "Enter") {
+          if (loading) return;
+          event.preventDefault();
+          void startPuzzle();
+        } else if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          setReviewPly(Math.max(0, current - 1));
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          setReviewPly(Math.min(total, current + 1));
+        } else if (event.key === "Home") {
+          event.preventDefault();
+          setReviewPly(0);
+        } else if (event.key === "End") {
+          event.preventDefault();
+          setReviewPly(total);
+        }
+        return;
+      }
+      if (!attempt && !loading && (event.key === " " || event.key === "Enter")) {
+        event.preventDefault();
+        void startPuzzle();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [subTab, result, reviewPly, attempt, loading]);
 
   const orientation: Color = attempt?.user_color ?? result?.user_color ?? "white";
   const idle = !attempt && !result;
@@ -444,6 +480,9 @@ export function PuzzlesView() {
                 >
                   <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   {loading ? "Loading…" : "Next puzzle"}
+                  <kbd className="hidden md:inline px-1.5 py-0.5 rounded bg-slate-950/20 text-[10px] font-mono">
+                    Space
+                  </kbd>
                 </button>
               </div>
             )}

@@ -24,6 +24,7 @@ import { api } from "../api";
 import { ChessBoard } from "../components/ChessBoard";
 import { EvalBar } from "../components/EvalBar";
 import { StatsPanel } from "../components/StatsPanel";
+import { shouldIgnoreKeyEvent } from "../keyboard";
 import { RepertoireView } from "./RepertoireView";
 import { evaluateAndContribute } from "../engine/evalFlow";
 import { getBrowserEngine } from "../engine/browserEngine";
@@ -143,6 +144,36 @@ export function TrainView({
       }
     }
   }, [summary]);
+
+  // Desktop arrow-key navigation through post-round review moves
+  useEffect(() => {
+    const moves = session?.review?.moves;
+    if (trainTab !== "sparring" || !moves || moves.length === 0) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (shouldIgnoreKeyEvent(event, { allowOnButtons: true })) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        setReviewPly((prev) => {
+          const cur = prev ?? moves.length - 1;
+          return Math.max(0, cur - 1);
+        });
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        setReviewPly((prev) => {
+          const cur = prev ?? moves.length - 1;
+          return Math.min(moves.length - 1, cur + 1);
+        });
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        setReviewPly(0);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        setReviewPly(moves.length - 1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [trainTab, session?.review]);
 
   const studiesForColor = useMemo(
     () =>

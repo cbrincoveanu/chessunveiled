@@ -14,6 +14,7 @@ import {
 import { api } from "../api";
 import { ChessBoard } from "../components/ChessBoard";
 import { computeCpl, evaluateAndContribute } from "../engine/evalFlow";
+import { shouldIgnoreKeyEvent } from "../keyboard";
 import type {
   ArrowShape,
   BatchGameCheckResult,
@@ -63,6 +64,34 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
     if (settings?.lichess_username && !username) setUsername(settings.lichess_username);
     if (settings?.otb_study_id && !otbStudyInput) setOtbStudyInput(settings.otb_study_id);
   }, [settings]);
+
+  // Desktop arrow-key navigation through game review moves
+  useEffect(() => {
+    if (!result) return;
+    const maxIdx = result.moves.length - 1;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (shouldIgnoreKeyEvent(event, { allowOnButtons: true })) return;
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        setShowBeforeDev(false);
+        setCurrentIdx((idx) => Math.max(-1, idx - 1));
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault();
+        setShowBeforeDev(false);
+        setCurrentIdx((idx) => Math.min(maxIdx, idx + 1));
+      } else if (event.key === "Home") {
+        event.preventDefault();
+        setShowBeforeDev(false);
+        setCurrentIdx(-1);
+      } else if (event.key === "End") {
+        event.preventDefault();
+        setShowBeforeDev(false);
+        setCurrentIdx(maxIdx);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [result]);
 
   const enrichDeviation = async (base: GameCheckResult) => {
     if (!evaluateDev || !base.deviation) return base;
