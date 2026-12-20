@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import random
 import secrets
+import statistics
 import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -31,35 +32,37 @@ DIFFICULTY_LEVELS = ("easiest", "easier", "normal", "harder", "hardest")
 # so the Lichess bucket label alone cannot be trusted for cache selection.
 # Selection is driven by absolute puzzle rating relative to the requesting
 # user's puzzle rating instead.
+# Calibrated around the Woodpecker sweet spot (high-volume pattern recognition,
+# ~30-60s solves) while keeping an easier warm-up and rare stretch puzzles.
 DIFFICULTY_TARGET_OFFSETS: dict[str, int] = {
-    "easiest": -800,
-    "easier": -400,
-    "normal": 0,
-    "harder": 350,
-    "hardest": 700,
+    "easiest": -600,
+    "easier": -300,
+    "normal": -50,
+    "harder": 250,
+    "hardest": 500,
 }
 DIFFICULTY_RATING_BOUNDS: dict[str, tuple[int, int]] = {
-    "easiest": (-1100, -450),
-    "easier": (-650, -100),
-    "normal": (-250, 250),
-    "harder": (100, 600),
-    "hardest": (450, 750),
+    "easiest": (-900, -350),
+    "easier": (-550, -100),
+    "normal": (-250, 200),
+    "harder": (50, 500),
+    "hardest": (300, 700),
 }
 # Widened bands used only when Lichess rate-limits a fetch. They stay below the
 # user's rating for easy requests and never exceed +750 above it.
 DIFFICULTY_FALLBACK_BOUNDS: dict[str, tuple[int, int]] = {
-    "easiest": (-1100, -150),
-    "easier": (-650, 150),
-    "normal": (-350, 350),
-    "harder": (-150, 600),
-    "hardest": (-150, 750),
+    "easiest": (-950, -100),
+    "easier": (-650, 100),
+    "normal": (-350, 300),
+    "harder": (-100, 550),
+    "hardest": (-100, 750),
 }
 MIXED_WEIGHTS: dict[str, int] = {
-    "easiest": 15,
-    "easier": 25,
-    "normal": 30,
-    "harder": 20,
-    "hardest": 10,
+    "easiest": 10,
+    "easier": 40,
+    "normal": 35,
+    "harder": 10,
+    "hardest": 5,
 }
 MIN_PUZZLE_RATING = 600
 MAX_PUZZLE_RATING = 3200
@@ -619,7 +622,10 @@ async def _finish_attempt(
         baseline = int(row["baseline_ms"])
         adaptive_target = baseline
         if solved and best_ms:
-            adaptive_target = max(3000, min(baseline, int(best_ms * 1.1)))
+            # Floor at half the baseline (min 4s) so one lucky fast solve does
+            # not permanently crush the target time on later reviews.
+            min_target = max(4000, baseline // 2)
+            adaptive_target = max(min_target, min(baseline, int(best_ms * 1.15)))
         fast_threshold = int(round(adaptive_target * FAST_MULTIPLIER))
         due_at = datetime.now(timezone.utc) + timedelta(days=interval_days)
         conn.execute(
@@ -839,9 +845,36 @@ def _rating_bucket(rating: int | None) -> str:
     return f"{lower}-{lower + 199}"
 
 
+def _accuracy_pct(items: list[dict[str, Any]]) -> float | None:
+    if not items:
+        return None
+    return round(100.0 * sum(1 for item in items if item["solved"]) / len(items), 1)
+
+
+def _avg_ms(items: list[dict[str, Any]]) -> float | None:
+    if not items:
+        return None
+    return round(sum(int(item["elapsed_ms"]) for item in items) / len(items), 1)
+
+
+def _median_ms(items: list[dict[str, Any]]) -> float | None:
+    if not items:
+        return None
+    return round(float(statistics.median(int(item["elapsed_ms"]) for item in items)), 1)
+
+
+def _avg_int_field(items: list[dict[str, Any]], key: str) -> int | None:
+    values = [int(item[key]) for item in items if item.get(key) is not None]
+    if not values:
+        return None
+    return round(sum(values) / len(values))
+
+
 def speed_stats(user_id: str) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
+    since_56 = now - timedelta(days=56)
     since_28 = now - timedelta(days=28)
+    window_start = now - timedelta(days=14)
     with db_session() as conn:
         rows = conn.execute(
             """
@@ -849,7 +882,7 @@ def speed_stats(user_id: str) -> dict[str, Any]:
             WHERE user_id = %s AND created_at >= %s
             ORDER BY created_at ASC
             """,
-            (user_id, since_28),
+            (user_id, since_56),
         ).fetchall()
         srs = conn.execute(
             """
@@ -861,8 +894,9 @@ def speed_stats(user_id: str) -> dict[str, Any]:
             """,
             (user_id,),
         ).fetchone()
+    rows_28 = [row for row in rows if row["created_at"] >= since_28]
     buckets: dict[str, dict[str, list[dict[str, Any]]]] = {}
-    for row in rows:
+    for row in rows_28:
         buckets.setdefault(_rating_bucket(row["puzzle_rating"]), {"first": [], "repeat": []})[
             "first" if row["is_first_sight"] else "repeat"
         ].append(dict(row))
@@ -874,57 +908,77 @@ def speed_stats(user_id: str) -> dict[str, Any]:
             continue
         first = group["first"]
         repeat = group["repeat"]
-
-        def accuracy(items: list[dict[str, Any]]) -> float | None:
-            if not items:
-                return None
-            return round(100.0 * sum(1 for item in items if item["solved"]) / len(items), 1)
-
-        def avg_ms(items: list[dict[str, Any]]) -> float | None:
-            if not items:
-                return None
-            return round(sum(int(item["elapsed_ms"]) for item in items) / len(items), 1)
-
-        first_avg = avg_ms(first)
-        repeat_avg = avg_ms(repeat)
+        first_avg = _avg_ms(first)
+        repeat_avg = _avg_ms(repeat)
+        first_med = _median_ms(first)
+        repeat_med = _median_ms(repeat)
         compression = (
-            round(100.0 * (1.0 - repeat_avg / first_avg), 1)
-            if first_avg and repeat_avg is not None
+            round(100.0 * (1.0 - repeat_med / first_med), 1)
+            if first_med and repeat_med is not None
             else None
         )
         bands.append(
             {
                 "bucket": bucket,
                 "first_attempts": len(first),
-                "first_accuracy": accuracy(first),
+                "first_accuracy": _accuracy_pct(first),
                 "first_avg_ms": first_avg,
+                "first_median_ms": first_med,
                 "repeat_attempts": len(repeat),
-                "repeat_accuracy": accuracy(repeat),
+                "repeat_accuracy": _accuracy_pct(repeat),
                 "repeat_avg_ms": repeat_avg,
+                "repeat_median_ms": repeat_med,
                 "compression_pct": compression,
             }
         )
 
-    window_start = now - timedelta(days=14)
-    previous_start = now - timedelta(days=28)
-    last = [row for row in rows if row["created_at"] >= window_start]
-    previous = [row for row in rows if previous_start <= row["created_at"] < window_start]
+    last = [dict(row) for row in rows_28 if row["created_at"] >= window_start]
+    previous = [dict(row) for row in rows_28 if since_28 <= row["created_at"] < window_start]
+    last_first = [row for row in last if row["is_first_sight"]]
+    last_repeat = [row for row in last if not row["is_first_sight"]]
 
-    def accuracy(items: list[dict[str, Any]]) -> float | None:
-        return round(100.0 * sum(1 for item in items if item["solved"]) / len(items), 1) if items else None
-
-    def avg(items: list[dict[str, Any]]) -> float | None:
-        return round(sum(int(item["elapsed_ms"]) for item in items) / len(items), 1) if items else None
-
-    last_acc = accuracy(last)
-    prev_acc = accuracy(previous)
-    last_avg = avg(last)
-    prev_avg = avg(previous)
+    last_acc = _accuracy_pct(last)
+    prev_acc = _accuracy_pct(previous)
+    last_avg = _avg_ms(last)
+    prev_avg = _avg_ms(previous)
+    last_med = _median_ms(last)
+    prev_med = _median_ms(previous)
     impulsive = [row for row in last if row["impulsive_fail"]]
+
+    # Build 8 rolling 7-day buckets (oldest -> newest) so the UI can show
+    # first-sight speed and accuracy progression over time.
+    weekly_trend: list[dict[str, Any]] = []
+    for week_offset in range(7, -1, -1):
+        bucket_end = now - timedelta(days=week_offset * 7)
+        bucket_start = bucket_end - timedelta(days=7)
+        week_rows = [
+            dict(row)
+            for row in rows
+            if bucket_start <= row["created_at"] < bucket_end
+            or (week_offset == 0 and row["created_at"] == bucket_end)
+        ]
+        week_first = [row for row in week_rows if row["is_first_sight"]]
+        week_repeat = [row for row in week_rows if not row["is_first_sight"]]
+        weekly_trend.append(
+            {
+                "week_start": bucket_start.date().isoformat(),
+                "label": bucket_start.strftime("%b %-d"),
+                "first_attempts": len(week_first),
+                "first_accuracy": _accuracy_pct(week_first),
+                "first_median_ms": _median_ms(week_first),
+                "first_avg_rating": _avg_int_field(week_first, "puzzle_rating"),
+                "repeat_attempts": len(week_repeat),
+                "repeat_accuracy": _accuracy_pct(week_repeat),
+                "repeat_median_ms": _median_ms(week_repeat),
+                "avg_user_rating": _avg_int_field(week_rows, "user_lichess_rating"),
+            }
+        )
+
     result = {
         "generated_at": now,
         "period_days": 14,
         "bands": bands,
+        "weekly_trend": weekly_trend,
         "deltas": {
             "accuracy_pct": (
                 round(last_acc - prev_acc, 1)
@@ -936,14 +990,26 @@ def speed_stats(user_id: str) -> dict[str, Any]:
                 if last_avg is not None and prev_avg is not None
                 else None
             ),
+            "median_ms": (
+                round(last_med - prev_med, 1)
+                if last_med is not None and prev_med is not None
+                else None
+            ),
             "attempts": len(last) - len(previous),
+            "has_previous_period": len(previous) > 0,
         },
         "totals": {
             "attempts_last_14": len(last),
             "accuracy_last_14": last_acc,
             "avg_ms_last_14": last_avg,
-            "first_sight_attempts": sum(1 for row in rows if row["is_first_sight"]),
-            "repeat_attempts": sum(1 for row in rows if not row["is_first_sight"]),
+            "median_ms_last_14": last_med,
+            "first_sight_attempts": len(last_first),
+            "repeat_attempts": len(last_repeat),
+            "first_accuracy_last_14": _accuracy_pct(last_first),
+            "repeat_accuracy_last_14": _accuracy_pct(last_repeat),
+            "first_median_ms_last_14": _median_ms(last_first),
+            "repeat_median_ms_last_14": _median_ms(last_repeat),
+            "previous_attempts": len(previous),
             "impulsive_misses": len(impulsive),
             "impulsive_rate": (
                 round(100.0 * len(impulsive) / len(last), 1) if last else None

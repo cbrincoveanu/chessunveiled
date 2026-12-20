@@ -650,27 +650,51 @@ export interface PuzzleSpeedBand {
   first_attempts: number;
   first_accuracy: number | null;
   first_avg_ms: number | null;
+  first_median_ms: number | null;
   repeat_attempts: number;
   repeat_accuracy: number | null;
   repeat_avg_ms: number | null;
+  repeat_median_ms: number | null;
   compression_pct: number | null;
+}
+
+export interface PuzzleSpeedWeeklyPoint {
+  week_start: string;
+  label: string;
+  first_attempts: number;
+  first_accuracy: number | null;
+  first_median_ms: number | null;
+  first_avg_rating: number | null;
+  repeat_attempts: number;
+  repeat_accuracy: number | null;
+  repeat_median_ms: number | null;
+  avg_user_rating: number | null;
 }
 
 export interface PuzzleSpeedStats {
   generated_at: string;
   period_days: number;
   bands: PuzzleSpeedBand[];
+  weekly_trend: PuzzleSpeedWeeklyPoint[];
   deltas: {
     accuracy_pct: number | null;
     avg_ms: number | null;
+    median_ms: number | null;
     attempts: number;
+    has_previous_period: boolean;
   };
   totals: {
     attempts_last_14: number;
     accuracy_last_14: number | null;
     avg_ms_last_14: number | null;
+    median_ms_last_14: number | null;
     first_sight_attempts: number;
     repeat_attempts: number;
+    first_accuracy_last_14: number | null;
+    repeat_accuracy_last_14: number | null;
+    first_median_ms_last_14: number | null;
+    repeat_median_ms_last_14: number | null;
+    previous_attempts: number;
     impulsive_misses: number;
     impulsive_rate: number | null;
     enrolled: number;

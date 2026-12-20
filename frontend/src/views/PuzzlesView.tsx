@@ -23,25 +23,12 @@ import { api } from "../api";
 import { ChessBoard } from "../components/ChessBoard";
 import type {
   Color,
-  PuzzleDifficulty,
   PuzzleProgress,
   PuzzleResult,
   PuzzleSpeedStats,
+  PuzzleSpeedWeeklyPoint,
   PuzzleStart,
 } from "../types";
-
-const ANGLES = [
-  { value: "mix", label: "Mixed themes" },
-  { value: "mate", label: "Mates" },
-  { value: "mateIn1", label: "Mate in 1" },
-  { value: "mateIn2", label: "Mate in 2" },
-  { value: "fork", label: "Forks" },
-  { value: "pin", label: "Pins" },
-  { value: "sacrifice", label: "Sacrifices" },
-  { value: "endgame", label: "Endgames" },
-  { value: "opening", label: "Openings" },
-  { value: "deflection", label: "Deflection" },
-];
 
 function isResult(value: PuzzleProgress | PuzzleResult): value is PuzzleResult {
   return "elapsed_ms" in value;
@@ -52,6 +39,11 @@ function formatSeconds(ms: number | null | undefined): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
+function formatPct(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "—";
+  return `${value}%`;
+}
+
 function fullFen(fen: string): string {
   const parts = fen.trim().split(/\s+/);
   return parts.length === 4 ? `${parts.join(" ")} 0 1` : fen;
@@ -59,8 +51,6 @@ function fullFen(fen: string): string {
 
 export function PuzzlesView() {
   const [subTab, setSubTab] = useState<"puzzles" | "stats">("puzzles");
-  const [angle, setAngle] = useState("mix");
-  const [difficulty, setDifficulty] = useState<PuzzleDifficulty>("mixed");
   const [attempt, setAttempt] = useState<PuzzleStart | null>(null);
   const [result, setResult] = useState<PuzzleResult | null>(null);
   const [fen, setFen] = useState<string | null>(null);
@@ -81,7 +71,7 @@ export function PuzzlesView() {
     setLastMove(null);
     setPhase("idle");
     try {
-      const started = await api.startPuzzle({ angle, difficulty });
+      const started = await api.startPuzzle({ angle: "mix", difficulty: "mixed" });
       setAttempt(started);
       setFen(started.pre_fen || started.start_fen);
       setPhase("intro");
@@ -209,7 +199,7 @@ export function PuzzlesView() {
     if (!result || reviewPly === null) return null;
     try {
       const chess = new Chess(fullFen(result.start_fen));
-      let lastMove: [string, string] | null = null;
+      let movePair: [string, string] | null = null;
       const plies = Math.max(0, Math.min(reviewPly, result.solution_uci.length));
       for (let index = 0; index < plies; index += 1) {
         const uci = result.solution_uci[index];
@@ -219,9 +209,9 @@ export function PuzzlesView() {
           promotion: uci.length > 4 ? uci[4] : undefined,
         });
         if (!move) break;
-        lastMove = [uci.slice(0, 2), uci.slice(2, 4)];
+        movePair = [uci.slice(0, 2), uci.slice(2, 4)];
       }
-      return { fen: chess.fen(), lastMove };
+      return { fen: chess.fen(), lastMove: movePair };
     } catch {
       return { fen: fullFen(result.start_fen), lastMove: null };
     }
@@ -236,32 +226,30 @@ export function PuzzlesView() {
   const celebration = useMemo(() => {
     if (!result?.solved) return null;
     if (result.status === "mastered") {
-      return `Mastered! Review interval is now ${result.interval_days} days.`;
+      return `Mastered! Next review in ${result.interval_days} days.`;
     }
     if (result.first_sight) {
-      return "First-sight solve! The puzzle is now in your Woodpecker queue.";
+      return "Added to your review queue.";
     }
     if (result.is_fast && result.fast_streak === 2) {
-      return "Target beaten twice — confirmation interval unlocked.";
+      return "Two fast solves — next review in 3 days.";
     }
     if (result.is_fast) {
-      return "Target beaten! Your fast streak is alive.";
+      return "Fast solve — streak alive.";
     }
     return null;
   }, [result]);
 
-
   return (
-    <div className="max-w-6xl mx-auto px-2 sm:px-4 pt-3 pb-24 md:py-5 space-y-3">
+    <div className="max-w-6xl mx-auto px-2 sm:px-4 pt-2 pb-24 md:py-5 space-y-2.5 sm:space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h1 className="text-lg font-bold text-slate-100 flex items-center gap-2">
-            <PuzzleIcon className="w-5 h-5 text-emerald-400" />
+          <h1 className="text-base sm:text-lg font-bold text-slate-100 flex items-center gap-2">
+            <PuzzleIcon className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
             Tactics
           </h1>
-          <p className="text-xs text-slate-400 mt-0.5">
-            Speed-Gated Woodpecker: fast solves graduate. The clock starts only after
-            the opponent’s move appears, and rating/themes stay hidden until reveal.
+          <p className="hidden sm:block text-xs text-slate-400 mt-0.5">
+            Fast solves graduate to longer intervals. Clock and rating stay hidden until reveal.
           </p>
         </div>
         <div className="inline-flex rounded-xl bg-[#161d26] border border-slate-800 p-1">
@@ -297,34 +285,36 @@ export function PuzzlesView() {
       )}
 
       {subTab === "puzzles" ? (
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,520px)_minmax(0,1fr)] gap-4 items-start">
-          <div className="space-y-2.5 min-w-0">
-            <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto flex items-center justify-between gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,520px)_minmax(0,1fr)] gap-3 sm:gap-4 items-start">
+          <div className="space-y-2 min-w-0">
+            <div className="board-frame flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
                 {attempt && (
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
                     {attempt.first_sight ? "First sight" : `Repeat #${attempt.attempt_no}`}
                   </span>
                 )}
                 {result && (
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold border ${
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${
                       result.solved
                         ? "bg-emerald-500/15 text-emerald-300 border-emerald-500/30"
                         : "bg-rose-500/15 text-rose-300 border-rose-500/30"
                     }`}
                   >
                     {result.solved
-                      ? "Solved"
+                      ? result.is_fast
+                        ? "Solved · fast"
+                        : "Solved"
                       : result.played_uci
                       ? "Missed"
                       : "Revealed"}
                   </span>
                 )}
                 {attempt && (
-                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
                     <LockKeyhole className="w-3 h-3" />
-                    {phase === "ready" ? "Clock hidden" : "Last move…"}
+                    {phase === "ready" ? `${userColorLabel} to move` : "Last move…"}
                   </span>
                 )}
               </div>
@@ -332,28 +322,20 @@ export function PuzzlesView() {
                 <button
                   onClick={() => void reveal()}
                   disabled={loading}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[11px] text-slate-300"
                 >
                   <Eye className="w-3.5 h-3.5" />
                   Reveal
                 </button>
               )}
               {result && (
-                <button
-                  onClick={() => void startPuzzle()}
-                  disabled={loading}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[11px] font-semibold text-slate-950 disabled:opacity-60"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  Next
-                </button>
+                <span className="text-[11px] text-slate-400 tabular-nums">
+                  {formatSeconds(result.elapsed_ms)} / {formatSeconds(result.target_ms)}
+                </span>
               )}
             </div>
 
-            <div
-              ref={boardSectionRef}
-              className="relative w-full max-w-[min(100vw-1rem,520px)] mx-auto"
-            >
+            <div ref={boardSectionRef} className="relative board-frame">
               <div className={idle ? "opacity-40 grayscale" : ""}>
                 <ChessBoard
                   key={attempt?.puzzle_id ?? "idle"}
@@ -372,23 +354,23 @@ export function PuzzlesView() {
                   className="absolute inset-0 z-20 rounded-lg bg-slate-950/70 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 px-5 text-center transition hover:bg-slate-950/60 disabled:opacity-80"
                   aria-label="Start a tactics puzzle"
                 >
-                  <span className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center">
+                  <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center">
                     {loading ? (
-                      <Loader2 className="w-8 h-8 text-emerald-300 animate-spin" />
+                      <Loader2 className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-300 animate-spin" />
                     ) : (
-                      <PuzzleIcon className="w-8 h-8 text-emerald-300" />
+                      <PuzzleIcon className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-300" />
                     )}
                   </span>
-                  <span className="text-lg font-bold text-slate-100">
-                    {loading ? "Finding a puzzle…" : "Tap to start a puzzle"}
+                  <span className="text-base sm:text-lg font-bold text-slate-100">
+                    {loading ? "Finding a puzzle…" : "Tap to start"}
                   </span>
-                  <span className="text-[11px] text-slate-400 max-w-[280px]">
+                  <span className="text-[11px] text-slate-400 max-w-[250px]">
                     {loading
-                      ? "Preparing a position calibrated to your rating."
-                      : "The clock starts after the opponent's last move is shown, so scrolling never costs you time."}
+                      ? "Calibrating to your puzzle rating."
+                      : "The timer starts after the opponent’s last move appears."}
                   </span>
                   {!loading && (
-                    <span className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold">
+                    <span className="mt-0.5 inline-flex items-center gap-1.5 px-4 py-1.5 sm:py-2 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold">
                       <Play className="w-3.5 h-3.5" />
                       Start
                     </span>
@@ -397,31 +379,48 @@ export function PuzzlesView() {
               )}
             </div>
 
+            {attempt && (
+              <div className="board-frame px-3 py-2 rounded-xl bg-[#161d26] border border-slate-800 text-xs flex items-center gap-2">
+                <Clock3 className="w-4 h-4 text-sky-400 shrink-0" />
+                <span className="font-semibold text-slate-200">
+                  Find the best move for {userColorLabel}.
+                </span>
+                <span className="ml-auto text-[11px] text-slate-500">
+                  {phase === "ready" ? "Clock hidden" : "Showing last move"}
+                </span>
+              </div>
+            )}
+
             {result && (
               <div
-                className={`w-full max-w-[min(100vw-1rem,520px)] mx-auto p-3 rounded-xl border space-y-2 ${
+                className={`board-frame p-2.5 sm:p-3 rounded-xl border space-y-2 ${
                   result.solved
                     ? "bg-emerald-500/10 border-emerald-500/35"
                     : "bg-rose-500/10 border-rose-500/35"
                 }`}
               >
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-100">
-                  {result.solved ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  ) : (
-                    <XCircle className="w-4 h-4 text-rose-400" />
-                  )}
-                  {result.solved
-                    ? "Correct — the server recognized your full solution"
-                    : "Not solved"}
-                  <span className="ml-auto text-[11px] font-normal text-slate-400 tabular-nums">
-                    {formatSeconds(result.elapsed_ms)} / target{" "}
-                    {formatSeconds(result.target_ms)}
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-100">
+                  <span className="flex items-center gap-1.5">
+                    {result.solved ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    )}
+                    {result.solved
+                      ? result.is_fast
+                        ? "Solved fast!"
+                        : "Solved!"
+                      : result.played_uci
+                      ? "Not solved"
+                      : "Solution shown"}
+                  </span>
+                  <span className="text-[11px] font-normal text-slate-300 tabular-nums">
+                    Puzzle {result.rating ?? "—"}
                   </span>
                 </div>
                 {celebration && (
-                  <div className="flex items-center gap-2 rounded-lg bg-gradient-to-r from-amber-500/20 via-emerald-500/10 to-transparent border border-amber-500/30 px-2.5 py-2">
-                    <Sparkles className="w-4 h-4 text-amber-300 animate-bounce" />
+                  <div className="flex items-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 px-2 py-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
                     <span className="text-[11px] font-semibold text-amber-200">
                       {celebration}
                     </span>
@@ -438,123 +437,22 @@ export function PuzzlesView() {
                     });
                   }}
                 />
-              </div>
-            )}
-
-            <div className="w-full max-w-[min(100vw-1rem,520px)] mx-auto">
-              {attempt && (
-                <div className="p-3 rounded-xl bg-[#161d26] border border-slate-800 text-xs text-slate-400 flex items-start gap-2">
-                  <Clock3 className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
-                  <div>
-                    <div className="font-semibold text-slate-200">
-                      Find the best move for {userColorLabel}.
-                    </div>
-                    <div className="text-[11px] text-slate-500 mt-0.5">
-                      {phase === "ready"
-                        ? "Clock is running. Fast, correct solutions build your graduation streak."
-                        : "The clock starts after the opponent's last move is shown."}
-                    </div>
-                  </div>
-                </div>
-              )}
-              {result && (
                 <button
                   onClick={() => void startPuzzle()}
                   disabled={loading}
-                  className="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+                  className="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-60"
                 >
-                  <RefreshCw className="w-4 h-4" />
+                  <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   {loading ? "Loading…" : "Next puzzle"}
                 </button>
-              )}
-            </div>
+              </div>
+            )}
           </div>
 
           <div className="space-y-3 min-w-0">
-            <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
-              <h2 className="text-sm font-semibold text-slate-100">Woodpecker settings</h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <label className="text-[11px] text-slate-400 space-y-1">
-                  <span>Theme / angle</span>
-                  <select
-                    value={angle}
-                    disabled={Boolean(attempt)}
-                    onChange={(event) => setAngle(event.target.value)}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 disabled:opacity-50"
-                  >
-                    {ANGLES.map((item) => (
-                      <option key={item.value} value={item.value}>
-                        {item.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-[11px] text-slate-400 space-y-1">
-                  <span>Difficulty</span>
-                  <select
-                    value={difficulty}
-                    disabled={Boolean(attempt)}
-                    onChange={(event) =>
-                      setDifficulty(event.target.value as PuzzleDifficulty)
-                    }
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 disabled:opacity-50"
-                  >
-                    <option value="mixed">Mixed (all levels)</option>
-                    <option value="easiest">Much easier</option>
-                    <option value="easier">Easier</option>
-                    <option value="normal">Normal</option>
-                    <option value="harder">Harder</option>
-                    <option value="hardest">Much harder</option>
-                  </select>
-                </label>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                Puzzles are selected from the shared pool near your puzzle rating for the
-                chosen level, with a safe Elo ceiling before Lichess is asked for a new
-                batch. Mixed samples all five levels, weighted toward your normal range.
-              </p>
-            </section>
-
             {result ? (
-              <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    {result.solved ? (
-                      <CheckCircle2 className="w-5 h-5 text-emerald-400" />
-                    ) : (
-                      <XCircle className="w-5 h-5 text-rose-400" />
-                    )}
-                    <div>
-                      <h3 className="text-sm font-semibold text-slate-100">
-                        {result.solved
-                          ? result.is_fast
-                            ? "Fast and accurate"
-                            : "Solved — keep pushing the pace"
-                          : "Not this time"}
-                      </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Timer, rating, and themes are revealed now.
-                      </p>
-                    </div>
-                  </div>
-                  <span className="px-2 py-1 rounded-lg bg-slate-900 border border-slate-700 text-xs font-bold text-emerald-300 tabular-nums whitespace-nowrap">
-                    Lichess {result.user_puzzle_rating}
-                    {result.lichess_rating_diff !== null && (
-                      <span
-                        className={`ml-1 text-[10px] ${
-                          result.lichess_rating_diff >= 0
-                            ? "text-emerald-400"
-                            : "text-rose-400"
-                        }`}
-                      >
-                        ({result.lichess_rating_diff > 0 ? "+" : ""}
-                        {result.lichess_rating_diff})
-                      </span>
-                    )}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+              <section className="p-3.5 sm:p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 gap-2 text-center">
                   <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
                     <div className="text-[10px] uppercase text-slate-500">Your time</div>
                     <div className="text-sm font-bold text-slate-100 tabular-nums">
@@ -595,30 +493,18 @@ export function PuzzlesView() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap gap-1.5">
-                  {result.themes.map((theme) => (
-                    <span
-                      key={theme}
-                      className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] text-slate-300"
-                    >
-                      {theme}
-                    </span>
-                  ))}
-                </div>
-
-                <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800">
-                  <SolutionReview
-                    result={result}
-                    reviewPly={reviewPly}
-                    onSelect={(ply) => {
-                      setReviewPly(ply);
-                      boardSectionRef.current?.scrollIntoView({
-                        behavior: "smooth",
-                        block: "nearest",
-                      });
-                    }}
-                  />
-                </div>
+                {result.themes.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {result.themes.map((theme) => (
+                      <span
+                        key={theme}
+                        className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] text-slate-300"
+                      >
+                        {theme}
+                      </span>
+                    ))}
+                  </div>
+                )}
 
                 <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
                   <span>
@@ -627,13 +513,14 @@ export function PuzzlesView() {
                   <span>
                     Fast streak: <strong className="text-slate-200">{result.fast_streak}</strong>
                   </span>
-                  <span>
+                  <span className="capitalize">
                     Status: <strong className="text-slate-200">{result.status}</strong>
                   </span>
                   {result.synced_to_lichess && (
                     <span className="text-emerald-400">Synced to Lichess</span>
                   )}
                 </div>
+
                 {result.game_url && (
                   <a
                     href={result.game_url}
@@ -641,7 +528,7 @@ export function PuzzlesView() {
                     rel="noreferrer"
                     className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300"
                   >
-                    Open source game <ArrowRight className="w-3 h-3" />
+                    View original game <ArrowRight className="w-3 h-3" />
                   </a>
                 )}
               </section>
@@ -649,16 +536,19 @@ export function PuzzlesView() {
               <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
                   <Trophy className="w-4 h-4 text-amber-400" />
-                  Graduation path
+                  How graduation works
                 </div>
                 <ol className="text-xs text-slate-400 space-y-1.5 list-decimal list-inside">
-                  <li>The opponent’s last move is shown first; the clock starts after it lands.</li>
                   <li>Solve within the hidden target time to build a fast streak.</li>
-                  <li>Two fast solves move the puzzle to a 3-day confirmation interval.</li>
-                  <li>A fast confirmation graduates it to a 45-day interval.</li>
-                  <li>Each subsequent fast review keeps expanding the interval.</li>
-                  <li>Slow or missed attempts reset the fast streak and return tomorrow.</li>
+                  <li>Two fast solves schedule a 3-day confirmation check.</li>
+                  <li>A fast confirmation graduates the puzzle to 45 days.</li>
+                  <li>Every fast review after that doubles the interval.</li>
+                  <li>Slow or missed attempts reset the streak to tomorrow.</li>
                 </ol>
+                <p className="text-[11px] text-slate-500 pt-1">
+                  Puzzles are blended around your Lichess rating — mostly brisk pattern drills,
+                  with a few warm-ups and occasional stretch tactics.
+                </p>
               </section>
             )}
           </div>
@@ -692,19 +582,40 @@ function SolutionReview({
   return (
     <div className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <div className="text-[10px] uppercase tracking-wide text-slate-500">
+        <div className="text-[10px] uppercase tracking-wide text-slate-400">
           Solution
         </div>
-        <div className="text-[10px] text-slate-500 tabular-nums">
-          {reviewPly === null
-            ? "Final position"
-            : current === 0
-            ? "Start position"
-            : `Move ${current}/${total}`}
+        <div className="flex items-center gap-1">
+          <button
+            onClick={() => onSelect(0)}
+            title="Start position"
+            className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
+          >
+            <RotateCcw className="w-3 h-3" />
+          </button>
+          <button
+            onClick={() => onSelect(Math.max(0, current - 1))}
+            title="Previous move"
+            disabled={current === 0}
+            className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 disabled:opacity-40"
+          >
+            <ChevronLeft className="w-3 h-3" />
+          </button>
+          <button
+            onClick={() => onSelect(Math.min(total, current + 1))}
+            title="Next move"
+            disabled={current === total}
+            className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 disabled:opacity-40"
+          >
+            <ChevronRight className="w-3 h-3" />
+          </button>
+          <button
+            onClick={() => onSelect(total)}
+            className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-300"
+          >
+            End
+          </button>
         </div>
-      </div>
-      <div className="text-[11px] text-slate-500">
-        Click a move to replay it on the board.
       </div>
       <div className="flex flex-wrap gap-1">
         {moves.map((move, index) => {
@@ -714,48 +625,17 @@ function SolutionReview({
             <button
               key={`${move.san}-${index}`}
               onClick={() => onSelect(ply)}
-              className={`whitespace-nowrap rounded px-1.5 py-0.5 text-xs font-mono transition ${
+              className={`whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] sm:text-xs font-mono transition ${
                 active
                   ? "bg-emerald-500/25 text-emerald-200 border border-emerald-500/40"
                   : "bg-slate-800/80 text-slate-200 border border-slate-700 hover:bg-slate-700"
               }`}
-              title={`Show the position after ${move.san}`}
+              title={`Show position after ${move.san}`}
             >
               <span className="text-slate-500">{move.label}</span> {move.san}
             </button>
           );
         })}
-      </div>
-      <div className="flex items-center gap-1">
-        <button
-          onClick={() => onSelect(0)}
-          title="Start position"
-          className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => onSelect(Math.max(0, current - 1))}
-          title="Previous move"
-          disabled={current === 0}
-          className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 disabled:opacity-40"
-        >
-          <ChevronLeft className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => onSelect(Math.min(total, current + 1))}
-          title="Next move"
-          disabled={current === total}
-          className="p-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 disabled:opacity-40"
-        >
-          <ChevronRight className="w-3.5 h-3.5" />
-        </button>
-        <button
-          onClick={() => onSelect(total)}
-          className="ml-1 px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-[10px] text-slate-300"
-        >
-          Final
-        </button>
       </div>
     </div>
   );
@@ -768,60 +648,154 @@ function SpeedStatsPanel({
   stats: PuzzleSpeedStats | null;
   loading: boolean;
 }) {
+  const [trendMode, setTrendMode] = useState<"speed" | "accuracy">("speed");
+
   if (loading && !stats) {
     return (
       <div className="p-6 rounded-xl bg-[#161d26] border border-slate-800 text-sm text-slate-400 animate-pulse">
-        Loading speed statistics…
+        Loading speed stats…
       </div>
     );
   }
   if (!stats) {
     return (
       <div className="p-6 rounded-xl bg-[#161d26] border border-slate-800 text-sm text-slate-400">
-        Solve a few puzzles to unlock first-sight transfer statistics.
+        Solve a few puzzles to unlock your speed stats.
       </div>
     );
   }
+
   const totals = stats.totals;
+  const activeWeeks = (stats.weekly_trend ?? []).filter(
+    (point) => point.first_attempts > 0 || point.repeat_attempts > 0
+  );
+
   return (
     <div className="space-y-3">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        <StatCard label="Last 14 days" value={`${totals.attempts_last_14} tries`} detail={`${totals.accuracy_last_14 ?? "—"}% accuracy`} />
-        <StatCard label="First-sight transfer" value={`${totals.first_sight_attempts} first`} detail={`${totals.repeat_attempts} repeat`} />
-        <StatCard label="Impulsive misses" value={`${totals.impulsive_misses}`} detail={`${totals.impulsive_rate ?? "—"}% of recent tries`} tone="amber" />
-        <StatCard label="Woodpecker queue" value={`${totals.due} due`} detail={`${totals.confirming} confirming · ${totals.mastered} mastered`} tone="emerald" />
+        <StatCard
+          label="Last 14 days"
+          value={`${totals.attempts_last_14} tries`}
+          detail={`${totals.first_sight_attempts} first · ${totals.repeat_attempts} repeat`}
+        />
+        <StatCard
+          label="Accuracy (14d)"
+          value={formatPct(totals.accuracy_last_14)}
+          detail={`First ${formatPct(totals.first_accuracy_last_14)} · Repeat ${formatPct(
+            totals.repeat_accuracy_last_14
+          )}`}
+        />
+        <StatCard
+          label="Median time (14d)"
+          value={formatSeconds(totals.median_ms_last_14)}
+          detail={`First ${formatSeconds(totals.first_median_ms_last_14)} · Repeat ${formatSeconds(
+            totals.repeat_median_ms_last_14
+          )}`}
+          tone="amber"
+        />
+        <StatCard
+          label="Review queue"
+          value={`${totals.due} due`}
+          detail={`${totals.confirming} confirming · ${totals.mastered} mastered`}
+          tone="emerald"
+        />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-        <DeltaCard label="Accuracy" value={stats.deltas.accuracy_pct} suffix="pp" />
-        <DeltaCard label="Average time" value={stats.deltas.avg_ms} suffix="ms" invert />
-        <DeltaCard label="Attempt volume" value={stats.deltas.attempts} suffix="" />
+      <div className="p-3 rounded-xl bg-[#161d26] border border-slate-800 space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <span className="font-semibold uppercase tracking-wide text-slate-400">
+            vs prior 14 days
+          </span>
+          <span
+            title="Wrong move played in under 35% of target time (min 1.5s)"
+            className="text-amber-300/90 tabular-nums"
+          >
+            Impulsive misses: {totals.impulsive_misses} ({formatPct(totals.impulsive_rate)})
+          </span>
+        </div>
+        {stats.deltas.has_previous_period ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <DeltaCard label="Accuracy" value={stats.deltas.accuracy_pct} suffix="pp" />
+            <DeltaCard
+              label="Median time"
+              value={
+                stats.deltas.median_ms !== null
+                  ? Number((stats.deltas.median_ms / 1000).toFixed(1))
+                  : null
+              }
+              suffix="s"
+              invert
+            />
+            <DeltaCard label="Volume" value={stats.deltas.attempts} suffix="tries" />
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            Period-over-period comparisons unlock once you have more than 14 days of history.
+          </p>
+        )}
       </div>
 
       <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">Weekly trend</h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Track whether new (first-sight) puzzles are getting faster and sharper over time.
+            </p>
+          </div>
+          <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
+            <button
+              onClick={() => setTrendMode("speed")}
+              className={`px-2.5 py-1 rounded-md font-semibold ${
+                trendMode === "speed"
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Speed (s)
+            </button>
+            <button
+              onClick={() => setTrendMode("accuracy")}
+              className={`px-2.5 py-1 rounded-md font-semibold ${
+                trendMode === "accuracy"
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Accuracy (%)
+            </button>
+          </div>
+        </div>
+        <WeeklyTrendChart points={activeWeeks} mode={trendMode} />
+      </section>
+
+      <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-100">First sight vs repeat compression</h3>
+          <h3 className="text-sm font-semibold text-slate-100">
+            First sight vs repeat speedup
+          </h3>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            Comparing your first encounter with later Woodpecker cycles, by 200-point
-            puzzle rating band.
+            Median solve time and accuracy over the last 28 days, by 200-point rating band.
           </p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-xs min-w-[560px]">
+          <table className="w-full text-xs min-w-[600px]">
             <thead>
               <tr className="text-left text-[10px] uppercase tracking-wide text-slate-500 border-b border-slate-800">
                 <th className="py-2">Rating</th>
-                <th className="py-2 text-right">First tries</th>
-                <th className="py-2 text-right">First accuracy</th>
-                <th className="py-2 text-right">Repeat tries</th>
-                <th className="py-2 text-right">Repeat accuracy</th>
-                <th className="py-2 text-right">Time compression</th>
+                <th className="py-2 text-right">First</th>
+                <th className="py-2 text-right">First acc</th>
+                <th className="py-2 text-right">First med</th>
+                <th className="py-2 text-right">Repeat</th>
+                <th className="py-2 text-right">Repeat acc</th>
+                <th className="py-2 text-right">Repeat med</th>
+                <th className="py-2 text-right">Speedup</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/70">
               {stats.bands.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-4 text-center text-slate-500">
+                  <td colSpan={8} className="py-4 text-center text-slate-500">
                     No rated first-sight attempts yet.
                   </td>
                 </tr>
@@ -830,10 +804,30 @@ function SpeedStatsPanel({
                   <tr key={band.bucket} className="text-slate-300">
                     <td className="py-2 font-mono">{band.bucket}</td>
                     <td className="py-2 text-right tabular-nums">{band.first_attempts}</td>
-                    <td className="py-2 text-right tabular-nums">{band.first_accuracy ?? "—"}%</td>
-                    <td className="py-2 text-right tabular-nums">{band.repeat_attempts}</td>
-                    <td className="py-2 text-right tabular-nums">{band.repeat_accuracy ?? "—"}%</td>
                     <td className="py-2 text-right tabular-nums">
+                      {formatPct(band.first_accuracy)}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">
+                      {formatSeconds(band.first_median_ms)}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">{band.repeat_attempts}</td>
+                    <td className="py-2 text-right tabular-nums">
+                      {formatPct(band.repeat_accuracy)}
+                    </td>
+                    <td className="py-2 text-right tabular-nums">
+                      {formatSeconds(band.repeat_median_ms)}
+                    </td>
+                    <td
+                      className={`py-2 text-right tabular-nums font-semibold ${
+                        band.compression_pct === null
+                          ? "text-slate-500"
+                          : band.compression_pct > 0
+                          ? "text-emerald-300"
+                          : band.compression_pct < 0
+                          ? "text-rose-300"
+                          : "text-slate-400"
+                      }`}
+                    >
                       {band.compression_pct === null
                         ? "—"
                         : `${band.compression_pct > 0 ? "+" : ""}${band.compression_pct}%`}
@@ -845,6 +839,180 @@ function SpeedStatsPanel({
           </table>
         </div>
       </section>
+    </div>
+  );
+}
+
+function WeeklyTrendChart({
+  points,
+  mode,
+}: {
+  points: PuzzleSpeedWeeklyPoint[];
+  mode: "speed" | "accuracy";
+}) {
+  if (points.length === 0) {
+    return <p className="text-xs text-slate-500">No weekly data yet.</p>;
+  }
+
+  const width = 640;
+  const height = 180;
+  const padLeft = 40;
+  const padRight = 18;
+  const padTop = 18;
+  const padBottom = 38;
+  const innerW = width - padLeft - padRight;
+  const innerH = height - padTop - padBottom;
+
+  const firstValues = points.map((p) =>
+    mode === "speed"
+      ? p.first_median_ms !== null
+        ? p.first_median_ms / 1000
+        : null
+      : p.first_accuracy
+  );
+  const repeatValues = points.map((p) =>
+    mode === "speed"
+      ? p.repeat_median_ms !== null
+        ? p.repeat_median_ms / 1000
+        : null
+      : p.repeat_accuracy
+  );
+
+  const numeric = [...firstValues, ...repeatValues].filter(
+    (v): v is number => v !== null && Number.isFinite(v)
+  );
+  const maxY =
+    mode === "accuracy" ? 100 : Math.max(10, Math.ceil((Math.max(1, ...numeric) * 1.15) / 5) * 5);
+
+  const xFor = (idx: number) =>
+    points.length === 1 ? padLeft + innerW / 2 : padLeft + (idx / (points.length - 1)) * innerW;
+  const yFor = (val: number) => padTop + innerH - (Math.max(0, Math.min(maxY, val)) / maxY) * innerH;
+
+  const polyline = (vals: Array<number | null>) => {
+    const coords: string[] = [];
+    vals.forEach((v, idx) => {
+      if (v !== null) coords.push(`${xFor(idx).toFixed(1)},${yFor(v).toFixed(1)}`);
+    });
+    return coords.join(" ");
+  };
+
+  const gridTicks = [0, maxY / 2, maxY];
+
+  return (
+    <div className="space-y-2">
+      <div className="overflow-x-auto">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full min-w-[320px] h-auto"
+          role="img"
+          aria-label={mode === "speed" ? "Weekly median solve time" : "Weekly accuracy"}
+        >
+          {gridTicks.map((tick) => {
+            const y = yFor(tick);
+            return (
+              <g key={tick}>
+                <line
+                  x1={padLeft}
+                  x2={width - padRight}
+                  y1={y}
+                  y2={y}
+                  stroke="rgba(148,163,184,0.16)"
+                  strokeDasharray="3 3"
+                />
+                <text
+                  x={padLeft - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  className="fill-slate-500 text-[10px]"
+                >
+                  {mode === "speed" ? `${Math.round(tick)}s` : `${Math.round(tick)}%`}
+                </text>
+              </g>
+            );
+          })}
+
+          {repeatValues.filter((v) => v !== null).length >= 2 && (
+            <polyline
+              fill="none"
+              stroke="#10b981"
+              strokeWidth="2"
+              strokeDasharray="5 4"
+              points={polyline(repeatValues)}
+            />
+          )}
+          {firstValues.filter((v) => v !== null).length >= 2 && (
+            <polyline
+              fill="none"
+              stroke="#38bdf8"
+              strokeWidth="2.5"
+              points={polyline(firstValues)}
+            />
+          )}
+
+          {points.map((point, idx) => {
+            const x = xFor(idx);
+            const fv = firstValues[idx];
+            const rv = repeatValues[idx];
+            return (
+              <g key={point.week_start}>
+                {fv !== null && (
+                  <circle cx={x} cy={yFor(fv)} r="4" className="fill-sky-400">
+                    <title>
+                      {`${point.label} first sight: ${
+                        mode === "speed" ? `${fv.toFixed(1)}s` : `${fv.toFixed(1)}%`
+                      } (${point.first_attempts} tries${
+                        point.first_avg_rating ? `, avg ${point.first_avg_rating}` : ""
+                      })`}
+                    </title>
+                  </circle>
+                )}
+                {rv !== null && (
+                  <circle cx={x} cy={yFor(rv)} r="3.5" className="fill-emerald-400">
+                    <title>
+                      {`${point.label} repeats: ${
+                        mode === "speed" ? `${rv.toFixed(1)}s` : `${rv.toFixed(1)}%`
+                      } (${point.repeat_attempts} tries)`}
+                    </title>
+                  </circle>
+                )}
+                <text
+                  x={x}
+                  y={height - 19}
+                  textAnchor="middle"
+                  className="fill-slate-400 text-[10px]"
+                >
+                  {point.label}
+                </text>
+                {point.first_avg_rating && (
+                  <text
+                    x={x}
+                    y={height - 6}
+                    textAnchor="middle"
+                    className="fill-slate-500 text-[9px]"
+                  >
+                    ~{point.first_avg_rating}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+        <div className="flex items-center gap-3">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
+            First sight
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+            Repeats
+          </span>
+        </div>
+        {points.length < 2 && (
+          <span className="text-slate-500">Trend lines appear after 2 active weeks.</span>
+        )}
+      </div>
     </div>
   );
 }
@@ -861,7 +1029,11 @@ function StatCard({
   tone?: "sky" | "emerald" | "amber";
 }) {
   const color =
-    tone === "emerald" ? "text-emerald-300" : tone === "amber" ? "text-amber-300" : "text-sky-300";
+    tone === "emerald"
+      ? "text-emerald-300"
+      : tone === "amber"
+      ? "text-amber-300"
+      : "text-sky-300";
   return (
     <div className="p-3 rounded-xl bg-[#161d26] border border-slate-800">
       <div className="text-[10px] uppercase tracking-wide text-slate-500">{label}</div>
@@ -882,17 +1054,24 @@ function DeltaCard({
   suffix: string;
   invert?: boolean;
 }) {
+  const isZero = value === 0;
   const positive = (value ?? 0) > 0;
   const good = invert ? !positive : positive;
   return (
-    <div className="p-3 rounded-xl bg-[#161d26] border border-slate-800 flex items-center justify-between gap-2">
+    <div className="p-2.5 rounded-lg bg-slate-900/60 border border-slate-800 flex items-center justify-between gap-2">
       <div className="text-xs text-slate-400">{label}</div>
       <div
         className={`text-sm font-bold tabular-nums ${
-          value === null ? "text-slate-500" : good ? "text-emerald-300" : "text-rose-300"
+          value === null || isZero
+            ? "text-slate-400"
+            : good
+            ? "text-emerald-300"
+            : "text-rose-300"
         }`}
       >
-        {value === null ? "—" : `${value > 0 ? "+" : ""}${value}${suffix ? ` ${suffix}` : ""}`}
+        {value === null
+          ? "—"
+          : `${value > 0 ? "+" : ""}${value}${suffix ? ` ${suffix}` : ""}`}
       </div>
     </div>
   );

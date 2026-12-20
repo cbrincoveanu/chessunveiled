@@ -651,3 +651,44 @@ def test_puzzle_api_hides_metadata_until_reveal(
         assert set(revealed["solution_uci"]) == {"e2e4", "e7e5", "g1f3"}
 
 
+def test_mixed_weights_and_safe_ceiling():
+    from app.puzzles import DIFFICULTY_FALLBACK_BOUNDS, DIFFICULTY_RATING_BOUNDS, MIXED_WEIGHTS
+
+    assert sum(MIXED_WEIGHTS.values()) == 100
+    assert all(high <= 750 for _, high in DIFFICULTY_RATING_BOUNDS.values())
+    assert all(high <= 750 for _, high in DIFFICULTY_FALLBACK_BOUNDS.values())
+    assert MIXED_WEIGHTS["easier"] + MIXED_WEIGHTS["normal"] >= 70
+    assert MIXED_WEIGHTS["hardest"] <= 5
+
+
+@pytest.mark.asyncio
+async def test_adaptive_target_floor_and_speed_stats_weekly_trend(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    _insert_puzzle("floor1", rating=1500)
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    assert started["puzzle_id"] == "floor1"
+    token = started["attempt_token"]
+    await submit_attempt_move(user["id"], fake, "floor1", token, "e2e4")
+    solved = await submit_attempt_move(user["id"], fake, "floor1", token, "g1f3")
+    assert solved["solved"] is True
+
+    with db_session() as conn:
+        srs = conn.execute(
+            "SELECT baseline_ms, target_ms FROM puzzle_srs WHERE user_id = %s AND puzzle_id = 'floor1'",
+            (user["id"],),
+        ).fetchone()
+    # A near-instant solve should not drop target below half the baseline.
+    assert srs["target_ms"] >= max(4000, srs["baseline_ms"] // 2)
+
+    stats = speed_stats(user["id"])
+    assert stats["deltas"]["has_previous_period"] is False
+    assert stats["totals"]["first_sight_attempts"] == 1
+    assert stats["totals"]["repeat_attempts"] == 0
+    assert stats["totals"]["median_ms_last_14"] is not None
+    assert len(stats["weekly_trend"]) == 8
+    assert stats["weekly_trend"][-1]["first_attempts"] == 1
+    assert stats["bands"][0]["first_median_ms"] is not None
+
+
+
