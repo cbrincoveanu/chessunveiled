@@ -67,6 +67,7 @@ from app.training import MissingEvalsError, TrainingManager
 
 mimetypes.add_type("application/wasm", ".wasm")
 mimetypes.add_type("text/javascript", ".js")
+mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 logger = logging.getLogger(__name__)
 training_manager = TrainingManager()
