@@ -16,6 +16,7 @@ import type {
   ImportableStudy,
   MetaInfo,
   PositionDetail,
+  PublicSiteStats,
   PuzzleDifficulty,
   PuzzleProgress,
   PuzzleReadyResponse,
@@ -59,6 +60,7 @@ function body(payload: unknown): RequestInit {
 export const api = {
   me: () => request<AuthState>("/api/auth/me"),
   meta: () => request<MetaInfo>("/api/meta"),
+  publicStats: () => request<PublicSiteStats>("/api/stats/public"),
   logout: () => request<{ ok: boolean }>("/api/auth/logout", { method: "POST" }),
   deleteAccount: () =>
     request<{ ok: boolean; deleted: boolean }>("/api/auth/account", {

@@ -340,3 +340,31 @@ def test_training_session_api_is_user_isolated(
             ).status_code
             == 404
         )
+
+
+def test_public_site_stats_are_anonymous(make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO training_sessions (session_id, user_id, color)
+            VALUES ('s1', %s, 'white')
+            """,
+            (alice["id"],),
+        )
+    with TestClient(app) as client:
+        response = client.get("/api/stats/public")
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["total_users"] == 2
+    assert payload["active_users_24h"] == 1
+    assert payload["active_users_7d"] == 1
+    assert payload["sparring_rounds_24h"] == 1
+    assert payload["puzzles_24h"] == 0
+    assert payload["puzzles_total"] == 0
+    serialized = str(payload).lower()
+    assert "alice" not in serialized
+    assert "bob" not in serialized
+    assert alice["id"] not in serialized
+    assert bob["id"] not in serialized

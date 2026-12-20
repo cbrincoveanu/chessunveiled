@@ -32,6 +32,7 @@ from app.db import (
     close_pool,
     database_healthy,
     get_cache_stats,
+    get_public_site_stats,
     load_settings,
     save_settings,
     wait_for_db,
@@ -787,6 +788,11 @@ async def api_training_review_legacy(
     session_id: str, user: dict[str, Any] = Depends(require_user)
 ):
     return await api_training_finish(session_id, user)
+
+
+@app.get("/api/stats/public")
+def api_public_site_stats() -> dict[str, Any]:
+    return get_public_site_stats()
 
 
 @app.get("/api/stats")

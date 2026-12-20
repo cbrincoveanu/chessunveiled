@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timezone
+import time
 from typing import Any
 
 import psycopg
@@ -12,6 +14,8 @@ from psycopg_pool import ConnectionPool
 from app.config import DATABASE_URL, DEFAULT_SETTINGS
 
 _pool: ConnectionPool | None = None
+_public_stats_cache: tuple[float, dict[str, Any]] | None = None
+PUBLIC_STATS_CACHE_TTL_SECONDS = 60.0
 
 
 def get_pool() -> ConnectionPool:
@@ -116,8 +120,62 @@ def get_cache_stats(user_id: str) -> dict[str, int]:
     return {k: int(v or 0) for k, v in (row or {}).items()}
 
 
+def get_public_site_stats(*, use_cache: bool = True) -> dict[str, Any]:
+    """Return strictly anonymous aggregate site counts, cached for 60 seconds."""
+    global _public_stats_cache
+    now_mono = time.monotonic()
+    if (
+        use_cache
+        and _public_stats_cache is not None
+        and now_mono - _public_stats_cache[0] < PUBLIC_STATS_CACHE_TTL_SECONDS
+    ):
+        return _public_stats_cache[1]
+    with db_session() as conn:
+        row = conn.execute(
+            """
+            SELECT
+                (SELECT COUNT(*) FROM users) AS total_users,
+                (
+                    SELECT COUNT(DISTINCT user_id) FROM (
+                        SELECT user_id FROM puzzle_attempts
+                        WHERE created_at >= now() - interval '24 hours'
+                        UNION
+                        SELECT user_id FROM training_sessions
+                        WHERE finished_at >= now() - interval '24 hours'
+                    ) active_24h
+                ) AS active_users_24h,
+                (
+                    SELECT COUNT(DISTINCT user_id) FROM (
+                        SELECT user_id FROM puzzle_attempts
+                        WHERE created_at >= now() - interval '7 days'
+                        UNION
+                        SELECT user_id FROM training_sessions
+                        WHERE finished_at >= now() - interval '7 days'
+                    ) active_7d
+                ) AS active_users_7d,
+                (
+                    SELECT COUNT(*) FROM puzzle_attempts
+                    WHERE created_at >= now() - interval '24 hours'
+                ) AS puzzles_24h,
+                (SELECT COUNT(*) FROM puzzle_attempts) AS puzzles_total,
+                (
+                    SELECT COUNT(*) FROM training_sessions
+                    WHERE finished_at >= now() - interval '24 hours'
+                ) AS sparring_rounds_24h
+            """
+        ).fetchone()
+    payload = {
+        **{k: int(v or 0) for k, v in (row or {}).items()},
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+    }
+    _public_stats_cache = (now_mono, payload)
+    return payload
+
+
 def reset_database_for_tests() -> None:
     """Truncate every table while preserving the migrated schema. Test-only helper."""
+    global _public_stats_cache
+    _public_stats_cache = None
     with db_session() as conn:
         conn.execute(
             """

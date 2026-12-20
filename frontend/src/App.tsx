@@ -3,7 +3,7 @@ import { Loader2 } from "lucide-react";
 import { api } from "./api";
 import { BottomNav, TopHeader } from "./components/BottomNav";
 import { ProfileDrawer } from "./components/ProfileDrawer";
-import { PrivacyModal, SiteFooter } from "./components/SiteFooter";
+import { PrivacyModal, SiteFooter, SiteStatsModal } from "./components/SiteFooter";
 import type {
   AuthState,
   Color,
@@ -28,6 +28,7 @@ export function App() {
   const [settings, setSettings] = useState<SettingsData | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [statsOpen, setStatsOpen] = useState(false);
   const [conflictFocus, setConflictFocus] = useState<ConflictFocus | null>(null);
 
   const refreshAll = useCallback(async () => {
@@ -107,7 +108,12 @@ export function App() {
   if (!auth.authenticated || !auth.user) {
     return (
       <>
-        <LandingView meta={meta} onPrivacy={() => setPrivacyOpen(true)} />
+        <LandingView
+          meta={meta}
+          onPrivacy={() => setPrivacyOpen(true)}
+          onStats={() => setStatsOpen(true)}
+        />
+        {statsOpen && <SiteStatsModal onClose={() => setStatsOpen(false)} />}
         {privacyOpen && <PrivacyModal meta={meta} onClose={() => setPrivacyOpen(false)} />}
       </>
     );
@@ -145,7 +151,12 @@ export function App() {
         {tab === "games" && <GameCheckView settings={settings} />}
       </main>
 
-      <SiteFooter meta={meta} onPrivacy={() => setPrivacyOpen(true)} compact />
+      <SiteFooter
+        meta={meta}
+        onPrivacy={() => setPrivacyOpen(true)}
+        onStats={() => setStatsOpen(true)}
+        compact
+      />
 
       <BottomNav active={tab} onChange={changeTab} conflictCount={totalConflicts} />
 
@@ -166,6 +177,7 @@ export function App() {
           }}
         />
       )}
+      {statsOpen && <SiteStatsModal onClose={() => setStatsOpen(false)} />}
       {privacyOpen && <PrivacyModal meta={meta} onClose={() => setPrivacyOpen(false)} />}
     </div>
   );

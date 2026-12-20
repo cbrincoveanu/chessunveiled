@@ -35,6 +35,16 @@ export interface MetaInfo {
   ads: boolean;
 }
 
+export interface PublicSiteStats {
+  total_users: number;
+  active_users_24h: number;
+  active_users_7d: number;
+  puzzles_24h: number;
+  puzzles_total: number;
+  sparring_rounds_24h: number;
+  generated_at: string;
+}
+
 export interface ArrowShape {
   orig: string;
   dest?: string;

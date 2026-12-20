@@ -36,9 +36,11 @@ const FEATURES = [
 export function LandingView({
   meta,
   onPrivacy,
+  onStats,
 }: {
   meta: MetaInfo | null;
   onPrivacy: () => void;
+  onStats?: () => void;
 }) {
   return (
     <div className="min-h-screen bg-[#0b1117] text-slate-100 flex flex-col">
@@ -157,6 +159,11 @@ export function LandingView({
             >
               GitHub
             </a>
+            {onStats && (
+              <button onClick={onStats} className="hover:text-slate-300 underline">
+                Site stats
+              </button>
+            )}
             <button onClick={onPrivacy} className="hover:text-slate-300 underline">
               Privacy &amp; Legal / Impressum
             </button>
