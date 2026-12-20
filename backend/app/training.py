@@ -86,7 +86,7 @@ def load_training_stats(user_id: str, color: str) -> dict[str, dict[str, Any]]:
 
 def _rustiness_weight(stat: dict[str, Any] | None) -> float:
     if not stat or stat["attempts"] == 0:
-        return 3.0
+        return 2.6
     attempts = int(stat["attempts"])
     missed = int(stat["missed"])
     streak = int(stat.get("streak", 0))
@@ -103,14 +103,14 @@ def _rustiness_weight(stat: dict[str, Any] | None) -> float:
             pass
     streak_damp = 1.0 / (1.0 + 0.6 * streak)
     problem_boost = (
-        2.5
+        1.6
         if (missed > 0 and (streak == 0 or (attempts - missed) / attempts < 0.65))
         else 1.0
     )
-    return max(
-        0.15,
-        problem_boost * (1.0 + 4.0 * miss_rate) * math.log2(2.0 + days_since) * streak_damp,
-    )
+    raw = problem_boost * (1.0 + 3.0 * miss_rate) * math.log2(2.0 + days_since) * streak_damp
+    # Cap per-node weight so one missed or transposed position never hijacks
+    # move 1 for an entire opening tree.
+    return max(0.25, min(5.5, raw))
 
 
 def _subtree_rustiness_weight(
@@ -138,8 +138,10 @@ def _subtree_rustiness_weight(
     if child_scores:
         best_child = max(child_scores)
         avg_child = sum(child_scores) / len(child_scores)
-        descendant = 0.72 * best_child + 0.28 * avg_child
-        score = max(own, 0.92 * descendant) if own > 0 else descendant
+        # Blend max and average more evenly and decay gently so deep unseen
+        # sidelines stay reachable instead of losing to shallow repeats.
+        descendant = 0.45 * best_child + 0.55 * avg_child
+        score = max(own, 0.97 * descendant) if own > 0 else descendant
     else:
         score = own if own > 0 else 0.5
     memo[fen] = score
@@ -151,6 +153,19 @@ class TrainingManager:
 
     def __init__(self) -> None:
         self._sessions: dict[str, dict[str, Any]] = {}
+        self._recent_branches: dict[tuple[str, str], list[str]] = {}
+
+    def _record_recent_branch(self, user_id: str, color: str, to_fen: str) -> None:
+        key = (str(user_id), color)
+        recent = self._recent_branches.setdefault(key, [])
+        if to_fen in recent:
+            recent.remove(to_fen)
+        recent.append(to_fen)
+        if len(recent) > 8:
+            del recent[:-8]
+
+    def _recent_branch_set(self, user_id: str, color: str) -> set[str]:
+        return set(self._recent_branches.get((str(user_id), color), []))
 
     def get_session(self, session_id: str, user_id: str) -> dict[str, Any]:
         sess = self._sessions.get(session_id)
@@ -300,6 +315,7 @@ class TrainingManager:
             return None
         if sess["opponent_mode"] == "rusty":
             stats = load_training_stats(sess["user_id"], color)
+            recent = self._recent_branch_set(sess["user_id"], color)
             memo: dict[str, float] = {}
             weights: list[float] = []
             for edge in repertoire_edges:
@@ -307,8 +323,10 @@ class TrainingManager:
                     edge["to_fen"], adjacency, stats, color, memo, {fen}
                 )
                 exposure = freq_by_uci.get(edge["move_uci"], 0.05)
-                weights.append(max(0.05, (weight**1.35) * (0.65 + exposure)))
+                cooldown = 0.35 if (edge["to_fen"] in recent and len(repertoire_edges) > 1) else 1.0
+                weights.append(max(0.05, weight * (0.65 + exposure) * cooldown))
             chosen = random.choices(repertoire_edges, weights=weights, k=1)[0]
+            self._record_recent_branch(sess["user_id"], color, chosen["to_fen"])
         else:
             weights = [
                 max(0.01, freq_by_uci.get(edge["move_uci"], 0.03))
@@ -512,6 +530,7 @@ class TrainingManager:
                         user_id, sess["color"], fen, is_correct=False
                     )
                 primary = expected_edges[0]
+                expected_sans = [edge["move_san"] for edge in expected_edges]
                 sess["last_feedback"] = {
                     "kind": "wrong",
                     "played_san": san,
@@ -519,11 +538,15 @@ class TrainingManager:
                     "hint_piece_square": primary["move_uci"][:2],
                     "expected_san": primary["move_san"],
                     "expected_uci": primary["move_uci"],
+                    "expected_sans": expected_sans,
                     "comments": primary["comments"],
                     "arrows": primary["arrows"],
                     "sources": primary["sources"],
                     "message": (
-                        f"{san} isn't your repertoire move here. "
+                        f"{san} isn't in your repertoire here. "
+                        "Try again, or reveal/play on."
+                        if len(expected_sans) > 1
+                        else f"{san} isn't your repertoire move here. "
                         "Try again, or reveal/play on."
                     ),
                 }
@@ -613,6 +636,7 @@ class TrainingManager:
             "from_square": primary["move_uci"][:2],
             "move_uci": primary["move_uci"],
             "move_san": primary["move_san"],
+            "expected_sans": [edge["move_san"] for edge in edges],
             "comments": primary["comments"],
             "arrows": primary["arrows"],
             "sources": primary["sources"],

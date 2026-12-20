@@ -122,7 +122,7 @@ def reset_database_for_tests() -> None:
         conn.execute(
             """
             TRUNCATE TABLE
-                puzzle_attempts, puzzle_srs, analysis_snapshots,
+                dismissed_conflicts, puzzle_attempts, puzzle_srs, analysis_snapshots,
                 training_sessions, training_stats, repertoire_edge_sources,
                 repertoire_moves, chapters, studies, user_settings,
                 oauth_states, sessions, users, puzzles, explorer_cache, eval_cache

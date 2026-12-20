@@ -199,7 +199,26 @@ export function StatsPanel({ color, onColorChange, onLaunchTraining }: StatsPane
               <div className="text-base font-bold text-sky-300 tabular-nums mt-0.5">
                 {ov.total_positions - ov.unseen}/{ov.total_positions}
               </div>
-              <div className="text-[10px] text-slate-500">positions seen</div>
+              <div className="text-[10px] text-slate-500">
+                positions seen
+                {ov.unreachable_positions ? ` (+${ov.unreachable_positions} off-tree)` : ""}
+              </div>
+              {ov.next_unseen && (
+                <button
+                  onClick={() =>
+                    onLaunchTraining({
+                      color,
+                      studyId: ov.next_unseen!.study_id,
+                      chapterId: ov.next_unseen!.chapter_id,
+                      startFen: ov.next_unseen!.drill_fen,
+                      opponentMode: "realistic",
+                    })
+                  }
+                  className="mt-1.5 px-2 py-0.5 rounded bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[10px] font-semibold text-sky-300"
+                >
+                  Practice unseen
+                </button>
+              )}
             </div>
             <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800">
               <div className="text-[10px] uppercase text-slate-400">Reviewed Rounds</div>
@@ -287,7 +306,10 @@ export function StatsPanel({ color, onColorChange, onLaunchTraining }: StatsPane
                       <span>Last seen {formatTimeAgo(spot.last_seen_at)}</span>
                       {peeked && (
                         <span className="text-emerald-300 font-mono font-semibold">
-                          · Answer: {spot.expected_move_san}
+                          · Answer:{" "}
+                          {spot.expected_moves_san && spot.expected_moves_san.length > 1
+                            ? spot.expected_moves_san.join(" or ")
+                            : spot.expected_move_san}
                         </span>
                       )}
                     </div>

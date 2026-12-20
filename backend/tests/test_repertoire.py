@@ -117,10 +117,26 @@ def test_transposition_merging_arrows_and_comments(make_user):
 
 def test_conflict_detection(make_user):
     user = make_user("alice")
+    bob = make_user("bob")
     _seed(user["id"], "CONF1234", CONFLICT_PGN)
+    _seed(bob["id"], "CONF1234", CONFLICT_PGN)
     conflicts = detect_conflicts(user["id"], "black")
     assert len(conflicts) == 1
+    assert conflicts[0]["dismissed"] is False
     assert {move["move_san"] for move in conflicts[0]["moves"]} == {"Bd7", "c5"}
+
+    from app.repertoire import dismiss_conflict, restore_conflict
+
+    dismiss_conflict(user["id"], "black", conflicts[0]["norm_fen"])
+    assert get_repertoire_summary(user["id"])["black"]["conflicts"] == 0
+    assert get_repertoire_summary(user["id"])["black"]["dismissed_conflicts"] == 1
+    # Dismissing is per-user: bob still sees the active conflict.
+    assert get_repertoire_summary(bob["id"])["black"]["conflicts"] == 1
+    assert detect_conflicts(user["id"], "black")[0]["dismissed"] is True
+
+    restore_conflict(user["id"], "black", conflicts[0]["norm_fen"])
+    assert get_repertoire_summary(user["id"])["black"]["conflicts"] == 1
+    assert get_repertoire_summary(user["id"])["black"]["dismissed_conflicts"] == 0
 
 
 def test_load_graph_adjacency_filters_by_study_and_chapter(make_user):

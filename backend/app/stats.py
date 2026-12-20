@@ -70,8 +70,12 @@ def get_training_dashboard(user_id: str, color: str) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
     adjacency = load_graph_adjacency(user_id, color)
     paths = find_shortest_paths(adjacency, START_NORM_FEN)
-    user_fens = [fen for fen in adjacency if turn_color(fen) == color]
-    user_fen_set = set(user_fens)
+    all_user_fens = [fen for fen in adjacency if turn_color(fen) == color]
+    # Compute coverage over positions actually reachable from the starting
+    # position so custom-FEN chapters never make 100% coverage impossible.
+    user_fens = [fen for fen in all_user_fens if fen in paths]
+    unreachable_positions = len(all_user_fens) - len(user_fens)
+    user_fen_set = set(all_user_fens)
 
     with db_session() as conn:
         stat_rows = conn.execute(
@@ -322,6 +326,7 @@ def get_training_dashboard(user_id: str, color: str) -> dict[str, Any]:
                 or "(Starting position)",
                 "expected_move_san": primary["move_san"],
                 "expected_move_uci": primary["move_uci"],
+                "expected_moves_san": [edge["move_san"] for edge in edges],
                 "comments": primary["comments"],
                 "attempts": attempts,
                 "correct": correct,
@@ -346,10 +351,35 @@ def get_training_dashboard(user_id: str, color: str) -> dict[str, Any]:
         )
     )
 
+    unseen_candidates = [
+        fen
+        for fen in user_fens
+        if classify_position_status(stats_by_fen.get(fen), now) == "unseen"
+    ]
+    unseen_candidates.sort(key=lambda fen: len(paths.get(fen, [])))
+    next_unseen: dict[str, Any] | None = None
+    if unseen_candidates:
+        target_fen = unseen_candidates[0]
+        target_edges = adjacency.get(target_fen, [])
+        target_path = paths.get(target_fen, [])
+        source = target_edges[0]["sources"][0] if target_edges and target_edges[0]["sources"] else None
+        drill_fen = target_path[-1]["from_fen"] if target_path else target_fen
+        next_unseen = {
+            "norm_fen": target_fen,
+            "drill_fen": drill_fen,
+            "line_san": format_line_san([step["san"] for step in target_path])
+            or "(Starting position)",
+            "study_id": source["study_id"] if source else None,
+            "chapter_id": source["chapter_id"] if source else None,
+            "chapter_name": source["chapter_name"] if source else None,
+        }
+
     return {
         "color": color,
         "overview": {
             "total_positions": total_positions,
+            "unreachable_positions": unreachable_positions,
+            "next_unseen": next_unseen,
             "mastery_pct": mastery_pct,
             "mastered": tiers["mastered"],
             "learning": tiers["learning"],

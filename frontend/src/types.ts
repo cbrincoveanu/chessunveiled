@@ -106,6 +106,7 @@ export interface ColorSummary {
   opponent_positions: number;
   total_edges: number;
   conflicts: number;
+  dismissed_conflicts?: number;
   transpositions: number;
 }
 
@@ -208,6 +209,7 @@ export interface PositionDetail {
   turn: Color;
   is_user_turn: boolean;
   is_conflict: boolean;
+  is_conflict_dismissed?: boolean;
   in_repertoire: boolean;
   moves: RepertoireEdge[];
   incoming: Array<{
@@ -234,6 +236,7 @@ export interface ConflictItem {
   line_san: string;
   path: Array<{ uci: string; san: string; from_fen: string; to_fen: string }>;
   lichess_url: string;
+  dismissed?: boolean;
   moves: Array<{
     move_uci: string;
     move_san: string;
@@ -325,6 +328,7 @@ export interface TrainingFeedback {
   hint_piece_square?: string;
   expected_san?: string;
   expected_uci?: string;
+  expected_sans?: string[];
   comments: string[];
   arrows: ArrowShape[];
   sources?: EdgeSource[];
@@ -522,6 +526,7 @@ export interface TroubleSpot {
   line_san: string;
   expected_move_san: string;
   expected_move_uci: string;
+  expected_moves_san?: string[];
   comments: string[];
   attempts: number;
   correct: number;
@@ -562,6 +567,15 @@ export interface TrainingDashboard {
   color: Color;
   overview: {
     total_positions: number;
+    unreachable_positions?: number;
+    next_unseen?: {
+      norm_fen: string;
+      drill_fen: string;
+      line_san: string;
+      study_id: string | null;
+      chapter_id: string | null;
+      chapter_name: string | null;
+    } | null;
     mastery_pct: number;
     mastered: number;
     learning: number;

@@ -38,6 +38,7 @@ interface RepertoireViewProps {
   embedded?: boolean;
   conflictFocus?: ConflictFocus | null;
   onConflictFocusHandled?: () => void;
+  onRefreshSummary?: () => Promise<void>;
   onTrainFromPosition: (color: Color, startFen: string, studyId?: string | null) => void;
 }
 
@@ -56,6 +57,7 @@ export function RepertoireView({
   embedded = false,
   conflictFocus,
   onConflictFocusHandled,
+  onRefreshSummary,
   onTrainFromPosition,
 }: RepertoireViewProps) {
   const [color, setColor] = useState<Color>(() => {
@@ -96,11 +98,39 @@ export function RepertoireView({
     setOrientation(color);
   }, [color]);
 
+  const refreshConflicts = async () => {
+    try {
+      const res = await api.getConflicts(color, studyId || null);
+      setConflicts(res.conflicts);
+    } catch {
+      setConflicts([]);
+    }
+  };
+
+  const toggleConflictDismiss = async (item: ConflictItem) => {
+    try {
+      if (item.dismissed) {
+        await api.restoreConflict(color, item.norm_fen);
+      } else {
+        await api.dismissConflict(color, item.norm_fen);
+      }
+      await refreshConflicts();
+      if (position && position.norm_fen === item.norm_fen) {
+        setPosition({
+          ...position,
+          is_conflict_dismissed: !item.dismissed,
+        });
+      }
+      if (onRefreshSummary) await onRefreshSummary();
+    } catch {
+      // ignore transient error
+    }
+  };
+
+  const activeConflictCount = conflicts.filter((c) => !c.dismissed).length;
+
   useEffect(() => {
-    void api
-      .getConflicts(color, studyId || null)
-      .then((res) => setConflicts(res.conflicts))
-      .catch(() => setConflicts([]));
+    void refreshConflicts();
   }, [color, studyId, studies]);
 
   useEffect(() => {
@@ -331,10 +361,16 @@ export function RepertoireView({
             {conflicts.length > 0 && (
               <button
                 onClick={() => setShowConflicts((v) => !v)}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-xs font-semibold text-rose-300"
+                className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold ${
+                  activeConflictCount > 0
+                    ? "bg-rose-500/15 border-rose-500/40 text-rose-300"
+                    : "bg-slate-900 border-slate-700 text-slate-300"
+                }`}
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
-                {conflicts.length} Conflict{conflicts.length > 1 ? "s" : ""}
+                {activeConflictCount > 0
+                  ? `${activeConflictCount} Conflict${activeConflictCount > 1 ? "s" : ""}`
+                  : `${conflicts.length} Alternative${conflicts.length > 1 ? "s" : ""}`}
               </button>
             )}
 
@@ -472,7 +508,11 @@ export function RepertoireView({
                 {conflicts.map((c, idx) => (
                   <div
                     key={`${c.norm_fen}-${idx}`}
-                    className="p-2.5 rounded-lg bg-slate-900/80 border border-rose-500/20 text-xs space-y-1.5"
+                    className={`p-2.5 rounded-lg border text-xs space-y-1.5 ${
+                      c.dismissed
+                        ? "bg-slate-900/50 border-slate-700/70 opacity-80"
+                        : "bg-slate-900/80 border-rose-500/20"
+                    }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <button
@@ -487,14 +527,31 @@ export function RepertoireView({
                           {c.line_san || "(Starting position)"}
                         </span>
                       </button>
-                      <a
-                        href={c.lichess_url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 text-[10px] text-slate-300 hover:text-emerald-300"
-                      >
-                        Analysis <ExternalLink className="w-3 h-3" />
-                      </a>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          onClick={() => void toggleConflictDismiss(c)}
+                          className={`px-2 py-1 rounded text-[10px] font-semibold border transition ${
+                            c.dismissed
+                              ? "bg-slate-800 border-slate-700 text-slate-300 hover:text-rose-200"
+                              : "bg-emerald-500/10 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/20"
+                          }`}
+                          title={
+                            c.dismissed
+                              ? "Flag this position as a conflict again"
+                              : "Treat these moves as intentional alternatives"
+                          }
+                        >
+                          {c.dismissed ? "Restore" : "Mark intentional"}
+                        </button>
+                        <a
+                          href={c.lichess_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-slate-800 text-[10px] text-slate-300 hover:text-emerald-300"
+                        >
+                          Analysis <ExternalLink className="w-3 h-3" />
+                        </a>
+                      </div>
                     </div>
                     <div className="text-[10px] text-rose-200/70">
                       Moves your repertoire allows here:
@@ -707,9 +764,19 @@ export function RepertoireView({
             </div>
 
             {position?.is_conflict && (
-              <div className="p-2 rounded-lg bg-rose-500/15 border border-rose-500/30 text-xs text-rose-300 flex items-center gap-1.5">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                Conflict: you have {position.moves.length} different moves defined here!
+              <div
+                className={`p-2 rounded-lg border text-xs flex items-center justify-between gap-2 ${
+                  position.is_conflict_dismissed
+                    ? "bg-slate-900/70 border-slate-700 text-slate-300"
+                    : "bg-rose-500/15 border-rose-500/30 text-rose-300"
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  {position.is_conflict_dismissed
+                    ? `${position.moves.length} intentional alternatives allowed here.`
+                    : `Conflict: ${position.moves.length} different moves defined here.`}
+                </span>
               </div>
             )}
 

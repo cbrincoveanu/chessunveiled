@@ -46,6 +46,7 @@ interface TrainViewProps {
   onConflictFocusHandled?: () => void;
   onReviewConflicts: (color: Color) => void;
   onOpenSettings: () => void;
+  onRefreshAll?: () => Promise<void>;
 }
 
 const START_FEN = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
@@ -58,6 +59,7 @@ export function TrainView({
   onConflictFocusHandled,
   onReviewConflicts,
   onOpenSettings,
+  onRefreshAll,
 }: TrainViewProps) {
   const defaultColor: Color = useMemo(() => {
     if (summary) {
@@ -280,8 +282,12 @@ export function TrainView({
           ...(h.arrows ?? []),
         ];
         setHintShapes(shapes);
+        const allMoves =
+          h.expected_sans && h.expected_sans.length > 1
+            ? `Repertoire moves: ${h.expected_sans.join(" or ")}`
+            : `Repertoire move: ${h.move_san}`;
         setHintText(
-          `Repertoire move: ${h.move_san}${h.comments?.length ? ` — ${h.comments.join(" ")}` : ""}`
+          `${allMoves}${h.comments?.length ? ` — ${h.comments.join(" ")}` : ""}`
         );
       } else if (h.from_square) {
         setHintShapes([{ orig: h.from_square, brush: "yellow" }]);
@@ -487,6 +493,7 @@ export function TrainView({
           embedded
           conflictFocus={conflictFocus}
           onConflictFocusHandled={onConflictFocusHandled}
+          onRefreshSummary={onRefreshAll}
           onTrainFromPosition={(nextColor, startFen, nextStudyId) => {
             setColor(nextColor);
             setStudyId(nextStudyId ?? "");

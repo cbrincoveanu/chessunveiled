@@ -523,6 +523,45 @@ def find_shortest_paths(
     return paths
 
 
+def load_dismissed_conflicts(user_id: str, color: str) -> set[str]:
+    with db_session() as conn:
+        rows = conn.execute(
+            """
+            SELECT norm_fen FROM dismissed_conflicts
+            WHERE user_id = %s AND color = %s
+            """,
+            (user_id, color),
+        ).fetchall()
+    return {row["norm_fen"] for row in rows}
+
+
+def dismiss_conflict(user_id: str, color: str, norm_fen: str) -> str:
+    canonical = normalize_fen(norm_fen)
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO dismissed_conflicts (user_id, color, norm_fen)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (user_id, color, norm_fen) DO NOTHING
+            """,
+            (user_id, color, canonical),
+        )
+    return canonical
+
+
+def restore_conflict(user_id: str, color: str, norm_fen: str) -> str:
+    canonical = normalize_fen(norm_fen)
+    with db_session() as conn:
+        conn.execute(
+            """
+            DELETE FROM dismissed_conflicts
+            WHERE user_id = %s AND color = %s AND norm_fen = %s
+            """,
+            (user_id, color, canonical),
+        )
+    return canonical
+
+
 def detect_conflicts(
     user_id: str,
     color: str,
@@ -532,6 +571,7 @@ def detect_conflicts(
     adjacency = load_graph_adjacency(
         user_id, color, study_id=study_id
     )
+    dismissed = load_dismissed_conflicts(user_id, color)
     paths = find_shortest_paths(adjacency, START_NORM_FEN)
     conflicts: list[dict[str, Any]] = []
     for fen, edges in adjacency.items():
@@ -550,6 +590,7 @@ def detect_conflicts(
                 "line_san": line_san,
                 "path": path or [],
                 "lichess_url": fen_to_lichess_analysis_url(fen, color),
+                "dismissed": fen in dismissed,
                 "moves": [
                     {
                         "move_uci": edge["move_uci"],
@@ -561,7 +602,7 @@ def detect_conflicts(
                 ],
             }
         )
-    conflicts.sort(key=lambda item: (len(item["path"]), item["line_san"]))
+    conflicts.sort(key=lambda item: (item["dismissed"], len(item["path"]), item["line_san"]))
     return conflicts
 
 
@@ -623,6 +664,8 @@ def get_repertoire_summary(user_id: str) -> dict[str, Any]:
         user_positions = sum(1 for fen in adjacency if turn_color(fen) == color)
         opponent_positions = sum(1 for fen in adjacency if turn_color(fen) != color)
         conflicts = detect_conflicts(user_id, color)
+        active_conflicts = sum(1 for item in conflicts if not item["dismissed"])
+        dismissed_conflicts = sum(1 for item in conflicts if item["dismissed"])
         incoming: dict[str, int] = {}
         for edges in adjacency.values():
             for edge in edges:
@@ -638,7 +681,8 @@ def get_repertoire_summary(user_id: str) -> dict[str, Any]:
             "user_positions": user_positions,
             "opponent_positions": opponent_positions,
             "total_edges": sum(len(edges) for edges in adjacency.values()),
-            "conflicts": len(conflicts),
+            "conflicts": active_conflicts,
+            "dismissed_conflicts": dismissed_conflicts,
             "transpositions": transpositions,
         }
     return summary
@@ -673,6 +717,9 @@ def get_position_detail(
                 )
     is_user_turn = turn_color(norm_fen) == color
     is_conflict = is_user_turn and len(edges) > 1
+    is_conflict_dismissed = (
+        is_conflict and norm_fen in load_dismissed_conflicts(user_id, color)
+    )
     arrival_comments: list[str] = []
     arrival_arrows: list[dict[str, str]] = []
     chapter_links: list[dict[str, str]] = []
@@ -700,6 +747,7 @@ def get_position_detail(
         "turn": turn_color(norm_fen),
         "is_user_turn": is_user_turn,
         "is_conflict": is_conflict,
+        "is_conflict_dismissed": is_conflict_dismissed,
         "in_repertoire": bool(edges or incoming),
         "moves": edges,
         "incoming": incoming,

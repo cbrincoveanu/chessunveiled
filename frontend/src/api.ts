@@ -169,6 +169,18 @@ export const api = {
     );
   },
 
+  dismissConflict: (color: Color, norm_fen: string) =>
+    request<{ norm_fen: string; dismissed: boolean; summary: RepertoireSummary }>(
+      "/api/repertoire/conflicts/dismiss",
+      body({ color, norm_fen })
+    ),
+
+  restoreConflict: (color: Color, norm_fen: string) =>
+    request<{ norm_fen: string; dismissed: boolean; summary: RepertoireSummary }>(
+      "/api/repertoire/conflicts/restore",
+      body({ color, norm_fen })
+    ),
+
   evalPosition: (fen: string, depth?: number) => {
     const query = new URLSearchParams({ fen });
     if (depth) query.set("depth", String(depth));
@@ -262,6 +274,7 @@ export const api = {
       from_square?: string;
       move_uci?: string;
       move_san?: string;
+      expected_sans?: string[];
       comments?: string[];
       arrows?: Array<{ orig: string; dest?: string; brush: string }>;
     }>(`/api/training/${encodeURIComponent(sessionId)}/hint`),

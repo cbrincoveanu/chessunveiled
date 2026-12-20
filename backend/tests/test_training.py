@@ -229,7 +229,53 @@ def test_training_dashboard_tiers_and_trouble_spots(make_user):
     assert dashboard["overview"]["mastered"] >= 2
     assert dashboard["overview"]["problematic"] >= 1
     assert fen_3e5 in {spot["norm_fen"] for spot in dashboard["trouble_spots"]}
+    assert dashboard["overview"]["unreachable_positions"] == 0
+    assert dashboard["overview"]["next_unseen"] is not None
     assert len(dashboard["overview"]["activity_14d"]) == 14
+
+
+def test_rustiness_weight_is_capped_and_hint_lists_all_moves(make_user):
+    from app.training import _rustiness_weight
+
+    heavy_miss = {
+        "attempts": 5,
+        "missed": 5,
+        "streak": 0,
+        "last_seen_at": "2020-01-01T00:00:00+00:00",
+    }
+    assert _rustiness_weight(heavy_miss) <= 5.5
+    assert _rustiness_weight(None) == 2.6
+
+    user = make_user("alice")
+    multi_pgn = """
+[Event "Multi"]
+[StudyName "Multi"]
+[ChapterName "A"]
+[ChapterURL "https://lichess.org/study/MULT1234/chapA"]
+[Orientation "black"]
+
+1. e4 e6 2. d4 d5 3. e5 Bd7 *
+
+[Event "Multi"]
+[StudyName "Multi"]
+[ChapterName "B"]
+[ChapterURL "https://lichess.org/study/MULT1234/chapB"]
+[Orientation "black"]
+
+1. e4 e6 2. d4 d5 3. e5 c5 *
+"""
+    _seed(user["id"], "MULT1234", multi_pgn)
+    fen = _fen_after(["e4", "e6", "d4", "d5", "e5"])
+    manager = TrainingManager()
+    import asyncio
+
+    state = asyncio.run(
+        manager.start_session(
+            user["id"], FakeLichess(), color="black", start_fen=fen, out_of_book_moves=0
+        )
+    )
+    hint = manager.get_hint(state["session_id"], user["id"])
+    assert set(hint["expected_sans"]) == {"Bd7", "c5"}
 
 
 def test_spar_from_chapter_starts_session(

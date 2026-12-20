@@ -52,9 +52,11 @@ from app.repertoire import (
     delete_study,
     detect_conflicts,
     detect_scope_entry,
+    dismiss_conflict,
     get_position_detail,
     get_repertoire_summary,
     list_studies,
+    restore_conflict,
     study_exists,
     sync_studies,
     update_study,
@@ -480,6 +482,11 @@ async def api_repertoire_position(
     }
 
 
+class ConflictDismissRequest(BaseModel):
+    color: Literal["white", "black"]
+    norm_fen: str
+
+
 @app.get("/api/repertoire/conflicts")
 def api_repertoire_conflicts(
     color: Literal["white", "black"] = Query("black"),
@@ -487,6 +494,30 @@ def api_repertoire_conflicts(
     user: dict[str, Any] = Depends(require_user),
 ):
     return {"conflicts": detect_conflicts(_user_id(user), color, study_id=study_id)}
+
+
+@app.post("/api/repertoire/conflicts/dismiss")
+def api_dismiss_conflict(
+    payload: ConflictDismissRequest, user: dict[str, Any] = Depends(require_user)
+):
+    uid = _user_id(user)
+    try:
+        canonical = dismiss_conflict(uid, payload.color, payload.norm_fen)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"norm_fen": canonical, "dismissed": True, "summary": get_repertoire_summary(uid)}
+
+
+@app.post("/api/repertoire/conflicts/restore")
+def api_restore_conflict(
+    payload: ConflictDismissRequest, user: dict[str, Any] = Depends(require_user)
+):
+    uid = _user_id(user)
+    try:
+        canonical = restore_conflict(uid, payload.color, payload.norm_fen)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"norm_fen": canonical, "dismissed": False, "summary": get_repertoire_summary(uid)}
 
 
 @app.get("/api/repertoire/scope-entry")

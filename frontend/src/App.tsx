@@ -139,6 +139,7 @@ export function App() {
             onConflictFocusHandled={() => setConflictFocus(null)}
             onReviewConflicts={reviewConflicts}
             onOpenSettings={() => setProfileOpen(true)}
+            onRefreshAll={refreshAll}
           />
         )}
         {tab === "games" && <GameCheckView settings={settings} />}

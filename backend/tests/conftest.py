@@ -66,6 +66,7 @@ def clean_state(migrated_database):
     from app.puzzles import ACTIVE_ATTEMPTS
 
     training_manager._sessions.clear()
+    training_manager._recent_branches.clear()
     ACTIVE_ATTEMPTS.clear()
     analysis_jobs.clear()
     yield
