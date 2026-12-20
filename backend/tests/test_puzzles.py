@@ -446,12 +446,14 @@ async def test_rate_limit_never_serves_unsafe_high_rated_cache_puzzle(
         await start_attempt(user["id"], fake, difficulty_bucket="mixed")
 
 
-def test_rating_buckets_use_200_point_bands():
+def test_rating_buckets_use_400_point_bands():
     assert _rating_bucket(1199) == "<1200"
-    assert _rating_bucket(1200) == "1200-1399"
-    assert _rating_bucket(1599) == "1400-1599"
-    assert _rating_bucket(1600) == "1600-1799"
-    assert _rating_bucket(2399) == "2200-2399"
+    assert _rating_bucket(1200) == "1200-1599"
+    assert _rating_bucket(1599) == "1200-1599"
+    assert _rating_bucket(1600) == "1600-1999"
+    assert _rating_bucket(1999) == "1600-1999"
+    assert _rating_bucket(2000) == "2000-2399"
+    assert _rating_bucket(2399) == "2000-2399"
     assert _rating_bucket(2400) == "2400+"
 
 
@@ -686,9 +688,45 @@ async def test_adaptive_target_floor_and_speed_stats_weekly_trend(make_user):
     assert stats["totals"]["first_sight_attempts"] == 1
     assert stats["totals"]["repeat_attempts"] == 0
     assert stats["totals"]["median_ms_last_14"] is not None
-    assert len(stats["weekly_trend"]) == 8
-    assert stats["weekly_trend"][-1]["first_attempts"] == 1
+    # Inactive days are omitted from daily_trend; today has a 1200-1599 entry.
+    assert len(stats["daily_trend"]) == 1
+    assert stats["daily_trend"][0]["overall"]["first_attempts"] == 1
+    assert stats["daily_trend"][0]["by_band"]["1200-1599"]["first_attempts"] == 1
+    assert stats["bands"][0]["bucket"] == "1200-1599"
     assert stats["bands"][0]["first_median_ms"] is not None
+
+
+@pytest.mark.asyncio
+async def test_daily_trend_omits_empty_days_and_splits_by_band(make_user):
+    user = make_user("alice")
+    _insert_puzzle("p_low", rating=1700)
+    _insert_puzzle("p_high", rating=2100)
+    now = datetime.now(timezone.utc)
+    day_a = now - timedelta(days=5)
+    day_b = now - timedelta(days=1)
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO puzzle_attempts
+                (user_id, puzzle_id, attempt_no, is_first_sight, solved,
+                 elapsed_ms, user_plies, ms_per_ply, puzzle_rating,
+                 difficulty_bucket, created_at)
+            VALUES
+                (%s, 'p_low', 1, TRUE, TRUE, 10000, 2, 5000.0, 1700, 'normal', %s),
+                (%s, 'p_high', 1, TRUE, FALSE, 24000, 2, 12000.0, 2100, 'normal', %s),
+                (%s, 'p_high', 1, TRUE, TRUE, 18000, 2, 9000.0, 2200, 'normal', %s)
+            """,
+            (user["id"], day_a, user["id"], day_a, user["id"], day_b),
+        )
+    stats = speed_stats(user["id"])
+    assert [point["date"] for point in stats["daily_trend"]] == [
+        day_a.date().isoformat(),
+        day_b.date().isoformat(),
+    ]
+    assert set(stats["daily_trend"][0]["by_band"]) == {"1600-1999", "2000-2399"}
+    assert set(stats["daily_trend"][1]["by_band"]) == {"2000-2399"}
+    assert stats["daily_trend"][0]["by_band"]["2000-2399"]["first_median_ms"] == 24000.0
+    assert stats["daily_trend"][1]["by_band"]["2000-2399"]["first_median_ms"] == 18000.0
 
 
 @pytest.mark.asyncio

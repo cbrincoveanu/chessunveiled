@@ -879,12 +879,9 @@ async def reveal_attempt(
 
 RATING_BANDS = [
     "<1200",
-    "1200-1399",
-    "1400-1599",
-    "1600-1799",
-    "1800-1999",
-    "2000-2199",
-    "2200-2399",
+    "1200-1599",
+    "1600-1999",
+    "2000-2399",
     "2400+",
 ]
 
@@ -895,8 +892,8 @@ def _rating_bucket(rating: int | None) -> str:
         return "<1200"
     if value >= 2400:
         return "2400+"
-    lower = (value // 200) * 200
-    return f"{lower}-{lower + 199}"
+    lower = (value // 400) * 400
+    return f"{lower}-{lower + 399}"
 
 
 def _accuracy_pct(items: list[dict[str, Any]]) -> float | None:
@@ -917,11 +914,17 @@ def _median_ms(items: list[dict[str, Any]]) -> float | None:
     return round(float(statistics.median(int(item["elapsed_ms"]) for item in items)), 1)
 
 
-def _avg_int_field(items: list[dict[str, Any]], key: str) -> int | None:
-    values = [int(item[key]) for item in items if item.get(key) is not None]
-    if not values:
-        return None
-    return round(sum(values) / len(values))
+def _summarize_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
+    first = [item for item in items if item["is_first_sight"]]
+    repeat = [item for item in items if not item["is_first_sight"]]
+    return {
+        "first_attempts": len(first),
+        "first_accuracy": _accuracy_pct(first),
+        "first_median_ms": _median_ms(first),
+        "repeat_attempts": len(repeat),
+        "repeat_accuracy": _accuracy_pct(repeat),
+        "repeat_median_ms": _median_ms(repeat),
+    }
 
 
 def speed_stats(user_id: str) -> dict[str, Any]:
@@ -999,32 +1002,32 @@ def speed_stats(user_id: str) -> dict[str, Any]:
     prev_med = _median_ms(previous)
     impulsive = [row for row in last if row["impulsive_fail"]]
 
-    # Build 8 rolling 7-day buckets (oldest -> newest) so the UI can show
-    # first-sight speed and accuracy progression over time.
-    weekly_trend: list[dict[str, Any]] = []
-    for week_offset in range(7, -1, -1):
-        bucket_end = now - timedelta(days=week_offset * 7)
-        bucket_start = bucket_end - timedelta(days=7)
-        week_rows = [
-            dict(row)
-            for row in rows
-            if bucket_start <= row["created_at"] < bucket_end
-            or (week_offset == 0 and row["created_at"] == bucket_end)
-        ]
-        week_first = [row for row in week_rows if row["is_first_sight"]]
-        week_repeat = [row for row in week_rows if not row["is_first_sight"]]
-        weekly_trend.append(
+    # Build a daily series over the last 56 days, omitting days with no attempts.
+    # Each day includes both overall metrics and a per-400-point-band breakdown
+    # so the chart can compare apples to apples (e.g. 2000-2399 vs 2000-2399).
+    by_day: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        day_key = row["created_at"].astimezone(timezone.utc).date().isoformat()
+        by_day.setdefault(day_key, []).append(dict(row))
+
+    daily_trend: list[dict[str, Any]] = []
+    for day_key in sorted(by_day):
+        day_rows = by_day[day_key]
+        day_dt = datetime.fromisoformat(day_key)
+        day_bands: dict[str, list[dict[str, Any]]] = {}
+        for row in day_rows:
+            day_bands.setdefault(_rating_bucket(row["puzzle_rating"]), []).append(row)
+        by_band = {
+            bucket: _summarize_slice(day_bands[bucket])
+            for bucket in RATING_BANDS
+            if bucket in day_bands
+        }
+        daily_trend.append(
             {
-                "week_start": bucket_start.date().isoformat(),
-                "label": bucket_start.strftime("%b %-d"),
-                "first_attempts": len(week_first),
-                "first_accuracy": _accuracy_pct(week_first),
-                "first_median_ms": _median_ms(week_first),
-                "first_avg_rating": _avg_int_field(week_first, "puzzle_rating"),
-                "repeat_attempts": len(week_repeat),
-                "repeat_accuracy": _accuracy_pct(week_repeat),
-                "repeat_median_ms": _median_ms(week_repeat),
-                "avg_user_rating": _avg_int_field(week_rows, "user_lichess_rating"),
+                "date": day_key,
+                "label": day_dt.strftime("%b %-d"),
+                "overall": _summarize_slice(day_rows),
+                "by_band": by_band,
             }
         )
 
@@ -1032,7 +1035,7 @@ def speed_stats(user_id: str) -> dict[str, Any]:
         "generated_at": now,
         "period_days": 14,
         "bands": bands,
-        "weekly_trend": weekly_trend,
+        "daily_trend": daily_trend,
         "deltas": {
             "accuracy_pct": (
                 round(last_acc - prev_acc, 1)

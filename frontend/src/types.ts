@@ -682,24 +682,27 @@ export interface PuzzleSpeedBand {
   compression_pct: number | null;
 }
 
-export interface PuzzleSpeedWeeklyPoint {
-  week_start: string;
-  label: string;
+export interface PuzzleSpeedTrendSlice {
   first_attempts: number;
   first_accuracy: number | null;
   first_median_ms: number | null;
-  first_avg_rating: number | null;
   repeat_attempts: number;
   repeat_accuracy: number | null;
   repeat_median_ms: number | null;
-  avg_user_rating: number | null;
+}
+
+export interface PuzzleSpeedDailyPoint {
+  date: string;
+  label: string;
+  overall: PuzzleSpeedTrendSlice;
+  by_band: Record<string, PuzzleSpeedTrendSlice>;
 }
 
 export interface PuzzleSpeedStats {
   generated_at: string;
   period_days: number;
   bands: PuzzleSpeedBand[];
-  weekly_trend: PuzzleSpeedWeeklyPoint[];
+  daily_trend: PuzzleSpeedDailyPoint[];
   deltas: {
     accuracy_pct: number | null;
     avg_ms: number | null;

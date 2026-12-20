@@ -26,8 +26,9 @@ import type {
   Color,
   PuzzleProgress,
   PuzzleResult,
+  PuzzleSpeedDailyPoint,
   PuzzleSpeedStats,
-  PuzzleSpeedWeeklyPoint,
+  PuzzleSpeedTrendSlice,
   PuzzleStart,
 } from "../types";
 
@@ -680,6 +681,8 @@ function SolutionReview({
   );
 }
 
+const BAND_ORDER = ["<1200", "1200-1599", "1600-1999", "2000-2399", "2400+"];
+
 function SpeedStatsPanel({
   stats,
   loading,
@@ -688,6 +691,40 @@ function SpeedStatsPanel({
   loading: boolean;
 }) {
   const [trendMode, setTrendMode] = useState<"speed" | "accuracy">("speed");
+  const [selectedBand, setSelectedBand] = useState<string | null>(null);
+
+  const availableBands = useMemo(() => {
+    if (!stats) return [];
+    const seen = new Set<string>();
+    for (const band of stats.bands) seen.add(band.bucket);
+    for (const day of stats.daily_trend ?? []) {
+      for (const bucket of Object.keys(day.by_band)) seen.add(bucket);
+    }
+    return BAND_ORDER.filter((b) => seen.has(b));
+  }, [stats]);
+
+  const defaultBand = useMemo(() => {
+    if (!stats || availableBands.length === 0) return "all";
+    let best = availableBands[0];
+    let bestCount = -1;
+    for (const bucket of availableBands) {
+      let count = 0;
+      for (const day of stats.daily_trend ?? []) {
+        const slice = day.by_band[bucket];
+        if (slice) count += slice.first_attempts + slice.repeat_attempts;
+      }
+      if (count > bestCount) {
+        bestCount = count;
+        best = bucket;
+      }
+    }
+    return best;
+  }, [stats, availableBands]);
+
+  const activeBand =
+    selectedBand && (selectedBand === "all" || availableBands.includes(selectedBand))
+      ? selectedBand
+      : defaultBand;
 
   if (loading && !stats) {
     return (
@@ -705,9 +742,16 @@ function SpeedStatsPanel({
   }
 
   const totals = stats.totals;
-  const activeWeeks = (stats.weekly_trend ?? []).filter(
-    (point) => point.first_attempts > 0 || point.repeat_attempts > 0
-  );
+  const trendPoints = (stats.daily_trend ?? [])
+    .map((day: PuzzleSpeedDailyPoint) => {
+      const slice: PuzzleSpeedTrendSlice | undefined =
+        activeBand === "all" ? day.overall : day.by_band[activeBand];
+      if (!slice || (slice.first_attempts === 0 && slice.repeat_attempts === 0)) {
+        return null;
+      }
+      return { date: day.date, label: day.label, ...slice };
+    })
+    .filter((item): item is { date: string; label: string } & PuzzleSpeedTrendSlice => item !== null);
 
   return (
     <div className="space-y-3">
@@ -777,9 +821,11 @@ function SpeedStatsPanel({
       <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-100">Weekly trend</h3>
+            <h3 className="text-sm font-semibold text-slate-100">Daily trend</h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Track whether new (first-sight) puzzles are getting faster and sharper over time.
+              {activeBand === "all"
+                ? "All rating bands combined (inactive days omitted)."
+                : `Comparing ${activeBand} puzzles day by day (inactive days omitted).`}
             </p>
           </div>
           <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
@@ -805,7 +851,34 @@ function SpeedStatsPanel({
             </button>
           </div>
         </div>
-        <WeeklyTrendChart points={activeWeeks} mode={trendMode} />
+        {availableBands.length > 0 && (
+          <div className="flex flex-wrap gap-1.5 text-[11px]">
+            {availableBands.map((bucket) => (
+              <button
+                key={bucket}
+                onClick={() => setSelectedBand(bucket)}
+                className={`px-2.5 py-1 rounded-lg border font-mono transition ${
+                  activeBand === bucket
+                    ? "bg-sky-500/20 border-sky-500/40 text-sky-300 font-semibold"
+                    : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                {bucket}
+              </button>
+            ))}
+            <button
+              onClick={() => setSelectedBand("all")}
+              className={`px-2.5 py-1 rounded-lg border transition ${
+                activeBand === "all"
+                  ? "bg-sky-500/20 border-sky-500/40 text-sky-300 font-semibold"
+                  : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              All bands
+            </button>
+          </div>
+        )}
+        <DailyTrendChart points={trendPoints} mode={trendMode} bandLabel={activeBand} />
       </section>
 
       <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
@@ -814,7 +887,7 @@ function SpeedStatsPanel({
             First sight vs repeat speedup
           </h3>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            Median solve time and accuracy over the last 28 days, by 200-point rating band.
+            Median solve time and accuracy over the last 28 days, by 400-point rating band.
           </p>
         </div>
         <div className="overflow-x-auto">
@@ -882,23 +955,25 @@ function SpeedStatsPanel({
   );
 }
 
-function WeeklyTrendChart({
+function DailyTrendChart({
   points,
   mode,
+  bandLabel,
 }: {
-  points: PuzzleSpeedWeeklyPoint[];
+  points: Array<{ date: string; label: string } & PuzzleSpeedTrendSlice>;
   mode: "speed" | "accuracy";
+  bandLabel: string;
 }) {
   if (points.length === 0) {
-    return <p className="text-xs text-slate-500">No weekly data yet.</p>;
+    return <p className="text-xs text-slate-500">No attempts in this rating band yet.</p>;
   }
 
-  const width = 640;
-  const height = 180;
+  const width = Math.max(640, points.length * 52);
+  const height = 172;
   const padLeft = 40;
-  const padRight = 18;
+  const padRight = 22;
   const padTop = 18;
-  const padBottom = 38;
+  const padBottom = 30;
   const innerW = width - padLeft - padRight;
   const innerH = height - padTop - padBottom;
 
@@ -936,15 +1011,21 @@ function WeeklyTrendChart({
   };
 
   const gridTicks = [0, maxY / 2, maxY];
+  const scope = bandLabel === "all" ? "all bands" : bandLabel;
 
   return (
     <div className="space-y-2">
       <div className="overflow-x-auto">
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="w-full min-w-[320px] h-auto"
+          className="w-full h-auto"
+          style={{ minWidth: `${Math.min(width, Math.max(320, points.length * 46))}px` }}
           role="img"
-          aria-label={mode === "speed" ? "Weekly median solve time" : "Weekly accuracy"}
+          aria-label={
+            mode === "speed"
+              ? `Daily median solve time for ${scope}`
+              : `Daily accuracy for ${scope}`
+          }
         >
           {gridTicks.map((tick) => {
             const y = yFor(tick);
@@ -993,22 +1074,20 @@ function WeeklyTrendChart({
             const fv = firstValues[idx];
             const rv = repeatValues[idx];
             return (
-              <g key={point.week_start}>
+              <g key={point.date}>
                 {fv !== null && (
                   <circle cx={x} cy={yFor(fv)} r="4" className="fill-sky-400">
                     <title>
-                      {`${point.label} first sight: ${
+                      {`${point.label} · ${scope} first sight: ${
                         mode === "speed" ? `${fv.toFixed(1)}s` : `${fv.toFixed(1)}%`
-                      } (${point.first_attempts} tries${
-                        point.first_avg_rating ? `, avg ${point.first_avg_rating}` : ""
-                      })`}
+                      } (${point.first_attempts} tries)`}
                     </title>
                   </circle>
                 )}
                 {rv !== null && (
                   <circle cx={x} cy={yFor(rv)} r="3.5" className="fill-emerald-400">
                     <title>
-                      {`${point.label} repeats: ${
+                      {`${point.label} · ${scope} repeats: ${
                         mode === "speed" ? `${rv.toFixed(1)}s` : `${rv.toFixed(1)}%`
                       } (${point.repeat_attempts} tries)`}
                     </title>
@@ -1016,22 +1095,12 @@ function WeeklyTrendChart({
                 )}
                 <text
                   x={x}
-                  y={height - 19}
+                  y={height - 10}
                   textAnchor="middle"
                   className="fill-slate-400 text-[10px]"
                 >
                   {point.label}
                 </text>
-                {point.first_avg_rating && (
-                  <text
-                    x={x}
-                    y={height - 6}
-                    textAnchor="middle"
-                    className="fill-slate-500 text-[9px]"
-                  >
-                    ~{point.first_avg_rating}
-                  </text>
-                )}
               </g>
             );
           })}
@@ -1049,7 +1118,7 @@ function WeeklyTrendChart({
           </span>
         </div>
         {points.length < 2 && (
-          <span className="text-slate-500">Trend lines appear after 2 active weeks.</span>
+          <span className="text-slate-500">Trend lines appear after 2 active days.</span>
         )}
       </div>
     </div>
