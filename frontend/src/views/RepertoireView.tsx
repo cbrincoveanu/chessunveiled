@@ -605,8 +605,7 @@ export function RepertoireView({
                     Gap Finder
                   </h3>
                   <p className="text-[11px] text-slate-400 mt-1">
-                    Cumulative reach-probability scan of uncovered opponent moves in the
-                    Lichess Explorer.
+                    Most common opponent moves missing from your repertoire.
                   </p>
                 </div>
                 <button
@@ -672,7 +671,7 @@ export function RepertoireView({
                   </div>
                   {gapResult.budget_exhausted && (
                     <p className="text-[10px] text-amber-300">
-                      Explorer API budget reached. The result is partial.
+                      Scan limit reached — showing partial results.
                     </p>
                   )}
                   <div className="space-y-1.5 max-h-[360px] overflow-y-auto pr-0.5">
@@ -837,7 +836,7 @@ export function RepertoireView({
             ) : (
               <p className="text-xs text-slate-500">
                 {position?.in_repertoire
-                  ? "End of repertoire line (leaf position)."
+                  ? "End of repertoire line."
                   : "Position not in your synced repertoire."}
               </p>
             )}

@@ -235,8 +235,8 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
               Game Analysis
             </h2>
             <p className="text-xs text-slate-400">
-              Audit recent Lichess games, an OTB tournament study, or a single PGN
-              against your repertoire.
+              Check recent Lichess games, an OTB tournament study, or a single PGN against your
+              repertoire.
             </p>
           </div>
 
@@ -538,16 +538,16 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
                       </span>
                     ) : dev.deviated_by === "user" ? (
                       <span className="px-2 py-0.5 rounded bg-rose-500/20 text-rose-300 text-[10px] font-semibold">
-                        You: m{dev.move_number} {dev.played_san} (book{" "}
+                        You: {dev.move_number}.{dev.ply % 2 === 0 ? ".." : ""} {dev.played_san} (book{" "}
                         {dev.expected_sans[0] || "?"})
                       </span>
                     ) : dev.deviated_by === "opponent" ? (
                       <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
-                        Opp: m{dev.move_number} {dev.played_san}
+                        Opp: {dev.move_number}.{dev.ply % 2 === 0 ? ".." : ""} {dev.played_san}
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px] font-semibold">
-                        End of book m{dev.move_number}
+                        End of book (move {dev.move_number})
                       </span>
                     )}
                   </div>
@@ -566,8 +566,8 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
       {(loading || evalLoading) && (
         <div className="p-3 rounded-xl bg-[#161d26] border border-sky-500/30 text-xs text-sky-300 animate-pulse">
           {loading
-            ? "Inspecting the game against your repertoire..."
-            : "Looking up the deviation evaluation (Cloud first, browser WASM on miss)..."}
+            ? "Checking the game against your repertoire…"
+            : "Evaluating the deviation…"}
         </div>
       )}
 
@@ -640,7 +640,7 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
                 <div className="text-slate-400">
                   Checked as{" "}
                   <strong className="capitalize text-emerald-300">{result.color}</strong> ·{" "}
-                  {result.book_plies} book plies out of {result.total_plies}
+                  {result.book_plies} of {result.total_plies} half-moves in book
                 </div>
               </div>
               <span className="font-mono text-slate-300">{result.headers.result}</span>
@@ -732,7 +732,7 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
             ) : (
               <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center gap-2 text-sm text-emerald-300">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
-                Every single move of this game stayed inside your synced repertoire!
+                This game stayed entirely in your repertoire.
               </div>
             )}
 

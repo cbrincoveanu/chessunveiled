@@ -302,7 +302,7 @@ export function TrainView({
     const id = sid ?? session?.session_id;
     if (!id) return;
     setReviewing(true);
-    setReviewProgress("Checking Cloud evaluations…");
+    setReviewProgress("Checking saved evaluations…");
     setError(null);
     try {
       const prepared = await api.prepareTrainingReview(id);
@@ -314,7 +314,7 @@ export function TrainView({
           { skipCloudLookup: true }
         );
       }
-      setReviewProgress("Computing centipawn loss and saving the round…");
+      setReviewProgress("Scoring your round…");
       const reviewed = await api.finishTrainingReview(id);
       setSession(reviewed);
       setReviewPly(reviewed.review?.moves.length ? reviewed.review.moves.length - 1 : null);
@@ -378,7 +378,7 @@ export function TrainView({
       {showEmptyBanner && (
         <div className="mb-3 p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center justify-between gap-3">
           <div className="text-sm text-amber-200">
-            No synced Lichess studies yet. Sync your study first to start training!
+            No studies yet — import your own or try the starter repertoire.
           </div>
           <button
             onClick={onOpenSettings}
@@ -654,7 +654,7 @@ export function TrainView({
                     onClick={() => setCustomStartFen(null)}
                     className="text-[11px] text-amber-400 hover:underline"
                   >
-                    Clear custom start FEN
+                    Clear start position
                   </button>
                 )}
               </div>
@@ -793,7 +793,7 @@ export function TrainView({
                   onChange={(e) => setIncludeGaps(e.target.checked)}
                   className="rounded accent-emerald-500"
                 />
-                <span>Allow opponent to play uncovered popular moves (surprise gaps)</span>
+                <span>Include uncovered popular moves</span>
               </label>
 
               <button
@@ -920,7 +920,7 @@ export function TrainView({
           {/* Browser-engine out-of-book turn */}
           {engineThinking && (
             <div className="p-3 rounded-xl bg-sky-500/10 border border-sky-500/30 text-xs text-sky-300 animate-pulse">
-              Browser Stockfish is choosing an out-of-book reply…
+              Thinking…
             </div>
           )}
 
@@ -940,7 +940,7 @@ export function TrainView({
                     {session.review.verdict || session.review.summary}
                   </h3>
                   <p className="text-xs text-slate-400 mt-0.5">
-                    Tap any move below to inspect it on the board (blue arrow = browser engine best).
+                    Tap any move below to inspect it on the board (blue arrow = best move).
                   </p>
                 </div>
                 {session.review.final_eval && (
@@ -958,7 +958,7 @@ export function TrainView({
                   </div>
                 </div>
                 <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                  <div className="text-[10px] text-slate-400 uppercase">OOB Avg CPL</div>
+                  <div className="text-[10px] text-slate-400 uppercase">Post-book CPL</div>
                   <div className="text-sm font-bold text-sky-300 tabular-nums">
                     {session.review.avg_oob_cpl !== null ? session.review.avg_oob_cpl : "—"}
                   </div>

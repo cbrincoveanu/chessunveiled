@@ -129,7 +129,7 @@ export function StatsPanel({ color, onColorChange, onLaunchTraining }: StatsPane
           className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition"
         >
           <Target className="w-3.5 h-3.5" />
-          Drill Problematic &amp; Rusty Lines
+          Practice weak &amp; rusty lines
         </button>
       </div>
 
@@ -228,17 +228,17 @@ export function StatsPanel({ color, onColorChange, onLaunchTraining }: StatsPane
               <div className="text-[10px] text-slate-500">sparring sessions</div>
             </div>
             <div className="p-2.5 rounded-lg bg-slate-900/70 border border-slate-800">
-              <div className="text-[10px] uppercase text-slate-400">Avg OOB CPL</div>
+              <div className="text-[10px] uppercase text-slate-400">Post-book CPL</div>
               <div className="text-base font-bold text-purple-300 tabular-nums mt-0.5">
                 {ov.avg_oob_cpl !== null ? ov.avg_oob_cpl : "—"}
               </div>
-              <div className="text-[10px] text-slate-500">post-book precision</div>
+              <div className="text-[10px] text-slate-500">out-of-book precision</div>
             </div>
           </div>
 
           {/* 14-day practice strip */}
           <div className="flex items-center justify-between gap-2 pt-1">
-            <span className="text-[11px] text-slate-400">Last 14 days activity</span>
+            <span className="text-[11px] text-slate-400">Activity (last 14 days)</span>
             <div className="flex items-center gap-1">
               {ov.activity_14d.map((day) => {
                 const intensity =
@@ -473,7 +473,7 @@ export function StatsPanel({ color, onColorChange, onLaunchTraining }: StatsPane
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400 tabular-nums">
                       <span>
                         Mastery <strong className="text-slate-200">{ch.mastery_pct.toFixed(0)}%</strong>{" "}
-                        · {ch.seen_positions}/{ch.total_positions} moves seen
+                        · {ch.seen_positions}/{ch.total_positions} positions seen
                         {ch.accuracy_pct !== null ? ` · ${ch.accuracy_pct}% acc` : ""}
                         {ch.total_attempts > 0 ? ` (${ch.total_attempts}x)` : ""}
                       </span>

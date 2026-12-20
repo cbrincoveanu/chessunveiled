@@ -65,6 +65,8 @@ IDs live in `EXAMPLE_STUDIES` as public product content, not seeded user data.
 - `repertoire_moves` — `(user_id, color, from_fen, move_uci)`.
 - `repertoire_edge_sources` — per-chapter annotations, arrows, mainline flag,
   ply.
+- `dismissed_conflicts` — `(user_id, color, norm_fen)` for intentional
+  alternative moves suppressed from conflict badges/alerts.
 - `training_stats` — `(user_id, color, norm_fen)`.
 - `training_sessions` — completed sparring rounds.
 - `analysis_snapshots` — `(user_id, snapshot_key)`, Gap Finder results.
@@ -162,9 +164,13 @@ every read, mutation, and poll.
   calibration stays current between logins. Results return the rating change and
   the updated absolute `user_puzzle_rating` for display.
 - Difficulty choices map to relative target bands around the user’s puzzle rating:
-  `easiest` (−800, much easier), `easier` (−400), `normal` (0), `harder` (+350),
-  and `hardest` (+700, much harder). Mixed samples all five levels with weights
-  favoring easier and normal puzzles (15/25/30/20/10).
+  `easiest` (−600, warm-up), `easier` (−300), `normal` (−50), `harder` (+250),
+  and `hardest` (+500, stretch). The Tactics UI uses `mixed` automatically,
+  sampling all five levels with weights tuned for brisk Woodpecker volume
+  (10/40/35/10/5).
+- Adaptive target times tighten on fast solves down to a floor of half the
+  baseline (minimum 4s) so one lucky fast solve does not permanently crush the
+  target.
 - Pool replenishment selects cached global puzzles by absolute rating band for the
   requesting user rather than trusting the original fetcher’s difficulty label;
   only if no cached puzzle fits does it fetch a Lichess batch and insert with
@@ -172,9 +178,12 @@ every read, mutation, and poll.
   user’s rating by more than 750 points, so high-rated shared-cache puzzles cannot
   leak to low-rated users. If Lichess rate-limits a fetch, a cached puzzle inside
   the widened safe band is used before returning 429.
-- Speed Stats aggregates first-sight versus repeat performance in 200-point rating
-  bands, compares the last 14 days with the preceding 14, and flags impulsive
-  misses.
+- Speed Stats aggregates first-sight versus repeat median time and accuracy in
+  200-point rating bands, compares the last 14 days with the preceding 14 (once
+  history exceeds 14 days), shows an 8-week first-sight vs repeat trend, and
+  flags impulsive misses.
+- `GET /api/stats/public` serves anonymous aggregate counts (cached for 60s)
+  for the footer Site stats overlay.
 
 ## 9. Deployment
 

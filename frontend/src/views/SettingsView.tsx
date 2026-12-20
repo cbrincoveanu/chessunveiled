@@ -313,7 +313,7 @@ export function SettingsView({
           <div>
             <h2 className="text-sm font-semibold text-slate-100">Lichess Studies</h2>
             <p className="text-[11px] text-slate-400">
-              Sync public, unlisted, or private studies. Rebuilds only your graph.
+              Sync public, unlisted, or private Lichess studies.
             </p>
           </div>
           <button
@@ -378,12 +378,12 @@ export function SettingsView({
             {importingExamples
               ? "Importing examples…"
               : allExamplesImported
-              ? "Example repertoire added"
-              : "Import example repertoire studies"}
+              ? "Starter repertoire added"
+              : "Import starter repertoire"}
           </button>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
-          <span>Beginner examples:</span>
+          <span>Starter repertoire:</span>
           {(examples.length > 0
             ? examples.map((example) => ({ id: example.study_id, label: example.label }))
             : [
@@ -694,8 +694,8 @@ export function SettingsView({
             </label>
           </div>
           <p className="text-[10px] text-slate-500">
-            Engine depth applies to browser WASM review and client contributions. Cloud results
-            are reused at any depth.
+            Higher depth is more accurate but slower in your browser. Saved Cloud evals are
+            reused automatically.
           </p>
         </section>
       )}

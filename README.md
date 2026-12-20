@@ -201,7 +201,7 @@ database before restarting Caddy.
 
 - `/api/auth/login`, `/callback`, `/me`, `/logout`, `DELETE /account`
 - `/api/settings`, `/api/studies`, `/api/studies/importable`, `/api/studies/examples`, `/api/studies/sync`
-- `/api/repertoire/position`, `/conflicts`, `/scope-entry`
+- `/api/repertoire/position`, `/conflicts`, `/conflicts/dismiss`, `/conflicts/restore`, `/scope-entry`
 - `/api/eval`, `/api/eval/cache-batch`, `/api/eval/contribute`
 - `/api/explorer`
 - `/api/analysis/gaps/start`, `/api/analysis/jobs/{id}`, `/api/analysis/snapshot`
@@ -209,7 +209,7 @@ database before restarting Caddy.
   `/prepare-review`, `/finish`
 - `/api/puzzles/start`, `/{id}/ready`, `/{id}/move`, `/{id}/reveal`, `/speed-stats`
 - `/api/game-check`, `/lichess`, `/study`
-- `/api/healthz`, `/api/meta`
+- `/api/healthz`, `/api/meta`, `/api/stats/public`
 
 All mutating `/api` routes require `X-Requested-With: ChessUnveiled` or a
 same-origin `Origin`, in addition to the SameSite=Lax session cookie.

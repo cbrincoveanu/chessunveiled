@@ -13,23 +13,23 @@ import type { MetaInfo } from "../types";
 const FEATURES = [
   {
     icon: Puzzle,
-    title: "Speed-Gated tactics",
-    body: "Rolling Woodpecker cycles with a hidden clock and rating-aware mixed difficulty. Two fast solves start a three-day confirmation, then the interval graduates to 45 days and keeps expanding with each fast review.",
+    title: "Timed tactics",
+    body: "Spaced-repetition puzzles calibrated to your rating with a hidden clock — fast solves come back less often.",
   },
   {
     icon: Swords,
     title: "Spar with your openings",
-    body: "Your Lichess Studies become a living repertoire. The opponent samples realistic moves, follows your lines, and keeps going out of book.",
+    body: "Your Lichess Studies become a sparring partner that plays realistic replies and continues past book.",
   },
   {
     icon: BookOpen,
     title: "One merged overview",
-    body: "White and Black studies merge by position, handle transpositions, surface conflicts, and show Lichess Explorer frequencies and gaps.",
+    body: "White and Black studies merge by position, track transpositions, flag conflicting moves, and spot missing lines.",
   },
   {
     icon: FileSearch,
-    title: "Analyze real games",
-    body: "Recent Lichess games, an OTB study, or pasted PGNs reveal the exact first deviation — with your planned move and notes.",
+    title: "Check real games",
+    body: "Recent Lichess games, an OTB study, or pasted PGNs pinpoint the exact first deviation — with your notes.",
   },
 ];
 
@@ -77,9 +77,9 @@ export function LandingView({
               </span>
             </h1>
             <p className="mt-5 max-w-2xl mx-auto text-sm sm:text-base leading-relaxed text-slate-300">
-              Your Lichess Studies as a living repertoire sparring partner + Speed-Gated
-              Woodpecker SRS. Merge your lines, drill the gaps, solve fast, and check your
-              real games.
+              Turn your Lichess Studies into an opening sparring partner, sharpen pattern
+              recognition with spaced-repetition tactics, and check real games against your
+              planned lines.
             </p>
             <div className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3">
               <a
@@ -100,7 +100,7 @@ export function LandingView({
               </a>
             </div>
             <p className="mt-4 text-[11px] text-slate-500">
-              OAuth2 PKCE · We only request study and puzzle access. No password shared.
+              Sign in through Lichess — no password shared. Study and puzzle access only.
             </p>
           </div>
         </section>
@@ -130,10 +130,10 @@ export function LandingView({
             <div className="flex items-start gap-2.5">
               <Gauge className="w-5 h-5 text-sky-400 shrink-0 mt-0.5" />
               <div>
-                <div className="text-sm font-semibold">All analysis stays private or local</div>
+                <div className="text-sm font-semibold">No personal engine server</div>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Cloud evaluations are shared by position only. Misses are evaluated by
-                  Stockfish WASM in your browser — no personal engine server.
+                  Position evaluations use shared Cloud lookups first and fall back to
+                  Stockfish WASM running right in your browser.
                 </p>
               </div>
             </div>

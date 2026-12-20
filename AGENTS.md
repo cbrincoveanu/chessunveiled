@@ -57,9 +57,9 @@ no lint/formatter configuration.
   return Lichess access tokens.
 - **Puzzle ingestion:** Lichess `initialPly` is zero-based. Normalize and validate
   the complete solution before writing to the shared pool; malformed legacy rows
-  are purged automatically. Support all five Lichess difficulty keys (`easiest`,
-  `easier`, `normal`, `harder`, `hardest`). Lichess 429s are surfaced as 429s,
-  never 500s.
+  are purged once at startup (not on `/api/puzzles/start`). Support all five
+  Lichess difficulty keys (`easiest`, `easier`, `normal`, `harder`, `hardest`).
+  Lichess 429s are surfaced as 429s, never 500s.
 - **Puzzle clock:** `start_attempt` records the attempt but leaves `started` unset.
   The client calls `/{id}/ready` only after the trigger-move animation, and that
   is when server timing begins. Never reintroduce timing at attempt creation or
