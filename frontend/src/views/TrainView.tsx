@@ -4,17 +4,16 @@ import {
   AlertTriangle,
   BookOpen,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
-  ChevronUp,
   Eye,
   Flag,
   Flame,
   Lightbulb,
+  Loader2,
   Play,
   RotateCcw,
-  SlidersHorizontal,
+  Shuffle,
   Sparkles,
   Swords,
   Trophy,
@@ -86,14 +85,14 @@ export function TrainView({
   } | null>(null);
 
   const [color, setColor] = useState<Color>(defaultColor);
+  const [sparringColor, setSparringColor] = useState<Color | "random">("random");
   const [studyId, setStudyId] = useState<string>("");
   const [chapterId, setChapterId] = useState<string>("");
   const [customStartFen, setCustomStartFen] = useState<string | null>(null);
-  const [opponentMode, setOpponentMode] = useState<"realistic" | "rusty">("realistic");
+  const [opponentMode, setOpponentMode] = useState<"realistic" | "rusty">("rusty");
   const [includeGaps, setIncludeGaps] = useState(false);
   const [oobMoves, setOobMoves] = useState(settings?.out_of_book_moves ?? 3);
   const [sparringElo, setSparringElo] = useState(settings?.sparring_elo ?? 2000);
-  const [setupOpen, setSetupOpen] = useState(true);
 
   const [session, setSession] = useState<TrainingSessionState | null>(null);
   const [optimisticMove, setOptimisticMove] = useState<{
@@ -213,6 +212,19 @@ export function TrainView({
     }
   };
 
+  const resolveSparringColor = (choice: Color | "random"): Color => {
+    if (choice !== "random") return choice;
+    const hasWhite = summary
+      ? summary.white.user_positions > 0
+      : studies.some((s) => s.enabled && s.chapters.some((ch) => ch.color === "white"));
+    const hasBlack = summary
+      ? summary.black.user_positions > 0
+      : studies.some((s) => s.enabled && s.chapters.some((ch) => ch.color === "black"));
+    if (hasWhite && !hasBlack) return "white";
+    if (hasBlack && !hasWhite) return "black";
+    return Math.random() < 0.5 ? "white" : "black";
+  };
+
   const startNewSession = async (override?: {
     color?: Color;
     studyId?: string;
@@ -220,12 +232,26 @@ export function TrainView({
     startFen?: string | null;
     opponentMode?: "realistic" | "rusty";
   }) => {
-    const c = override?.color ?? color;
-    const sid = override?.studyId !== undefined ? override.studyId : studyId;
-    const cid = override?.chapterId !== undefined ? override.chapterId : chapterId;
-    const sfen = override?.startFen !== undefined ? override.startFen : customStartFen;
+    const c = override?.color ?? resolveSparringColor(sparringColor);
+    const useRandomScope = !override?.color && sparringColor === "random";
+    const sid = useRandomScope
+      ? ""
+      : override?.studyId !== undefined
+      ? override.studyId
+      : studyId;
+    const cid = useRandomScope
+      ? ""
+      : override?.chapterId !== undefined
+      ? override.chapterId
+      : chapterId;
+    const sfen = useRandomScope
+      ? null
+      : override?.startFen !== undefined
+      ? override.startFen
+      : customStartFen;
     const oppMode = override?.opponentMode ?? opponentMode;
 
+    setColor(c);
     setLoading(true);
     setOptimisticMove(null);
     setError(null);
@@ -244,7 +270,6 @@ export function TrainView({
         sparring_elo: sparringElo,
       });
       setSession(res);
-      setSetupOpen(false);
       if (res.awaiting_client_opponent_move) {
         await requestBrowserOpponent(res);
       }
@@ -420,12 +445,22 @@ export function TrainView({
         </div>
       )}
 
-      {/* Openings sub-sections: Sparring, Overview, Stats & Mastery */}
-      <div className="mb-3 flex items-center justify-between gap-2 flex-wrap">
+      {/* Openings header + right-aligned sub-navigation (matches Tactics) */}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h1 className="text-base sm:text-lg font-bold text-slate-100 flex items-center gap-2">
+            <BookOpen className="w-4 h-4 sm:w-5 sm:h-5 text-emerald-400" />
+            Openings
+          </h1>
+          <p className="hidden sm:block text-xs text-slate-400 mt-0.5">
+            Spar your repertoire, inspect overlaps, and track mastery.
+          </p>
+        </div>
+
         <div className="inline-flex rounded-xl bg-[#161d26] border border-slate-800 p-1">
           <button
             onClick={() => setTrainTab("sparring")}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
               trainTab === "sparring"
                 ? "bg-emerald-500/20 text-emerald-300"
                 : "text-slate-400 hover:text-slate-200"
@@ -436,7 +471,7 @@ export function TrainView({
           </button>
           <button
             onClick={() => setTrainTab("overview")}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
               trainTab === "overview"
                 ? "bg-emerald-500/20 text-emerald-300"
                 : "text-slate-400 hover:text-slate-200"
@@ -452,7 +487,7 @@ export function TrainView({
           </button>
           <button
             onClick={() => setTrainTab("stats")}
-            className={`flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
               trainTab === "stats"
                 ? "bg-emerald-500/20 text-emerald-300"
                 : "text-slate-400 hover:text-slate-200"
@@ -467,23 +502,6 @@ export function TrainView({
             )}
           </button>
         </div>
-
-        {quickStats && (
-          <button
-            onClick={() => setTrainTab("stats")}
-            className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#161d26] hover:bg-slate-800/80 border border-slate-800 text-xs transition"
-            title="View mastery stats & trouble spots"
-          >
-            <span className="inline-flex items-center gap-1 text-amber-300 font-semibold tabular-nums">
-              <Flame className="w-3.5 h-3.5 text-amber-400" />
-              {quickStats.daily_streak}d
-            </span>
-            <span className="text-slate-600">·</span>
-            <span className="text-emerald-300 font-semibold tabular-nums capitalize">
-              {color} {quickStats.mastery_pct.toFixed(0)}%
-            </span>
-          </button>
-        )}
       </div>
 
       {conflictTotal > 0 && trainTab !== "overview" && summary && (
@@ -527,6 +545,7 @@ export function TrainView({
           onRefreshSummary={onRefreshAll}
           onTrainFromPosition={(nextColor, startFen, nextStudyId) => {
             setColor(nextColor);
+            setSparringColor(nextColor);
             setStudyId(nextStudyId ?? "");
             setChapterId("");
             setCustomStartFen(startFen);
@@ -545,6 +564,7 @@ export function TrainView({
           onColorChange={setColor}
           onLaunchTraining={(opts) => {
             setColor(opts.color);
+            setSparringColor(opts.color);
             setStudyId(opts.studyId ?? "");
             setChapterId(opts.chapterId ?? "");
             setCustomStartFen(opts.startFen ?? null);
@@ -592,15 +612,6 @@ export function TrainView({
                 <span className="text-sm font-semibold text-slate-200">Opening Sparring</span>
               )}
             </div>
-
-            <button
-              onClick={() => setSetupOpen((v) => !v)}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-800/90 hover:bg-slate-700 text-xs text-slate-200 border border-slate-700"
-            >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              <span>Options</span>
-              {setupOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-            </button>
           </div>
 
           {activeReviewMove && (
@@ -612,17 +623,57 @@ export function TrainView({
             />
           )}
 
-          <ChessBoard
-            fen={displayFen}
-            orientation={session?.color ?? color}
-            interactive={Boolean(session && session.phase !== "finished" && !loading && !engineThinking && !activeReviewMove)}
-            movableColor={session?.color ?? "none"}
-            legalDests={session?.legal_dests}
-            lastMove={displayLastMove}
-            check={Boolean(!activeReviewMove && session?.in_check)}
-            shapes={displayShapes}
-            onMove={(uci) => void handleMove(uci, false)}
-          />
+          <div className="relative board-frame">
+            <div className={!session ? "opacity-40 grayscale" : ""}>
+              <ChessBoard
+                fen={displayFen}
+                orientation={session?.color ?? color}
+                interactive={Boolean(session && session.phase !== "finished" && !loading && !engineThinking && !activeReviewMove)}
+                movableColor={session?.color ?? "none"}
+                legalDests={session?.legal_dests}
+                lastMove={displayLastMove}
+                check={Boolean(!activeReviewMove && session?.in_check)}
+                shapes={displayShapes}
+                onMove={(uci) => void handleMove(uci, false)}
+              />
+            </div>
+            {!session && (
+              <button
+                onClick={() => void startNewSession()}
+                disabled={loading}
+                className="absolute inset-0 z-20 rounded-lg bg-slate-950/70 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2 px-5 text-center transition hover:bg-slate-950/60 disabled:opacity-80"
+                aria-label="Start opening sparring"
+              >
+                <span className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center">
+                  {loading ? (
+                    <Loader2 className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-300 animate-spin" />
+                  ) : (
+                    <Swords className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-300" />
+                  )}
+                </span>
+                <span className="text-base sm:text-lg font-bold text-slate-100">
+                  {loading ? "Starting round…" : "Tap to start"}
+                </span>
+                <span className="text-[11px] text-slate-400 max-w-[260px]">
+                  {loading
+                    ? "Preparing your next sparring line."
+                    : sparringColor === "random"
+                    ? opponentMode === "rusty"
+                      ? "Random color, targeting your missed and rusty lines."
+                      : "Random color, weighted by Lichess Explorer frequency."
+                    : `${sparringColor === "white" ? "White" : "Black"} repertoire · ${
+                        opponentMode === "rusty" ? "targeting rusty lines" : "realistic frequency"
+                      }.`}
+                </span>
+                {!loading && (
+                  <span className="mt-0.5 inline-flex items-center gap-1.5 px-4 py-1.5 sm:py-2 rounded-lg bg-emerald-500 text-slate-950 text-xs font-bold">
+                    <Play className="w-3.5 h-3.5" />
+                    Start
+                  </span>
+                )}
+              </button>
+            )}
+          </div>
 
           {/* Action buttons right below board */}
           {session && (
@@ -672,169 +723,6 @@ export function TrainView({
           {error && (
             <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-300">
               {error}
-            </div>
-          )}
-
-          {/* Setup Card */}
-          {setupOpen && (
-            <div className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="text-sm font-semibold text-slate-100">Sparring Setup</h2>
-                {customStartFen && (
-                  <button
-                    onClick={() => setCustomStartFen(null)}
-                    className="text-[11px] text-amber-400 hover:underline"
-                  >
-                    Clear start position
-                  </button>
-                )}
-              </div>
-
-              {/* Color selector */}
-              <div className="grid grid-cols-2 gap-2">
-                {(["white", "black"] as const).map((c) => (
-                  <button
-                    key={c}
-                    onClick={() => {
-                      setColor(c);
-                      setStudyId("");
-                      setChapterId("");
-                      setCustomStartFen(null);
-                    }}
-                    className={`py-2 px-3 rounded-lg text-xs font-semibold border transition flex items-center justify-center gap-2 ${
-                      color === c
-                        ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-300"
-                        : "bg-slate-900/60 border-slate-700/80 text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    <span>{c === "white" ? "♔" : "♚"}</span>
-                    <span className="capitalize">{c}</span>
-                    {summary && (
-                      <span className="text-[10px] opacity-75">
-                        ({summary[c].user_positions})
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-
-              {/* Study & Chapter scope */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Study Scope</label>
-                  <select
-                    value={studyId}
-                    onChange={(e) => {
-                      setStudyId(e.target.value);
-                      setChapterId("");
-                    }}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100"
-                  >
-                    <option value="">All {color} studies</option>
-                    {studiesForColor.map((s) => (
-                      <option key={s.study_id} value={s.study_id}>
-                        {s.name} ({s.chapter_count} ch)
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] text-slate-400 mb-1">Chapter (optional)</label>
-                  <select
-                    value={chapterId}
-                    onChange={(e) => setChapterId(e.target.value)}
-                    disabled={!studyId}
-                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 disabled:opacity-50"
-                  >
-                    <option value="">All chapters</option>
-                    {chaptersForStudy.map((ch) => (
-                      <option key={ch.chapter_id} value={ch.chapter_id}>
-                        {ch.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* Opponent mode */}
-              <div>
-                <label className="block text-[11px] text-slate-400 mb-1">Opponent Move Sampling</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    onClick={() => setOpponentMode("realistic")}
-                    className={`py-2 px-2.5 rounded-lg text-xs border transition ${
-                      opponentMode === "realistic"
-                        ? "bg-sky-500/15 border-sky-500/50 text-sky-300 font-semibold"
-                        : "bg-slate-900/60 border-slate-700/80 text-slate-400"
-                    }`}
-                  >
-                    Realistic (Explorer %)
-                  </button>
-                  <button
-                    onClick={() => setOpponentMode("rusty")}
-                    className={`py-2 px-2.5 rounded-lg text-xs border transition ${
-                      opponentMode === "rusty"
-                        ? "bg-amber-500/15 border-amber-500/50 text-amber-300 font-semibold"
-                        : "bg-slate-900/60 border-slate-700/80 text-slate-400"
-                    }`}
-                  >
-                    Target Missed / Rusty
-                  </button>
-                </div>
-              </div>
-
-              {/* Out-of-book & Elo sliders */}
-              <div className="grid grid-cols-2 gap-3 pt-1">
-                <div>
-                  <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                    <span>Out-of-book moves</span>
-                    <span className="font-semibold text-slate-200">{oobMoves}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={10}
-                    value={oobMoves}
-                    onChange={(e) => setOobMoves(Number(e.target.value))}
-                    className="w-full accent-emerald-500"
-                  />
-                </div>
-                <div>
-                  <div className="flex justify-between text-[11px] text-slate-400 mb-1">
-                    <span>Sparring Elo</span>
-                    <span className="font-semibold text-slate-200">{sparringElo}</span>
-                  </div>
-                  <input
-                    type="range"
-                    min={1500}
-                    max={2500}
-                    step={50}
-                    value={sparringElo}
-                    onChange={(e) => setSparringElo(Number(e.target.value))}
-                    className="w-full accent-sky-500"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={includeGaps}
-                  onChange={(e) => setIncludeGaps(e.target.checked)}
-                  className="rounded accent-emerald-500"
-                />
-                <span>Include uncovered popular moves</span>
-              </label>
-
-              <button
-                onClick={() => void startNewSession()}
-                disabled={loading}
-                className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
-              >
-                <Play className="w-4 h-4 fill-current" />
-                {loading ? "Starting..." : "Start Sparring"}
-              </button>
             </div>
           )}
 
@@ -1235,6 +1123,214 @@ export function TrainView({
               </div>
             </div>
           )}
+
+          {/* Always-visible Sparring Setup (top when idle, below feedback during a round) */}
+          <div className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-100">Sparring Setup</h2>
+              <div className="flex items-center gap-2">
+                {customStartFen && (
+                  <button
+                    onClick={() => setCustomStartFen(null)}
+                    className="text-[11px] text-amber-400 hover:underline"
+                  >
+                    Clear start position
+                  </button>
+                )}
+                {quickStats && (
+                  <button
+                    onClick={() => setTrainTab("stats")}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-900/80 hover:bg-slate-800 border border-slate-700/80 text-[11px] transition"
+                    title="View mastery stats & trouble spots"
+                  >
+                    <span className="inline-flex items-center gap-1 text-amber-300 font-semibold tabular-nums">
+                      <Flame className="w-3 h-3 text-amber-400" />
+                      {quickStats.daily_streak}d
+                    </span>
+                    <span className="text-slate-600">·</span>
+                    <span className="text-emerald-300 font-semibold tabular-nums capitalize">
+                      {color} {quickStats.mastery_pct.toFixed(0)}%
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Color selector: White, Black, or Random */}
+            <div className="grid grid-cols-3 gap-2">
+              {(["white", "black"] as const).map((c) => (
+                <button
+                  key={c}
+                  onClick={() => {
+                    setSparringColor(c);
+                    setColor(c);
+                    setStudyId("");
+                    setChapterId("");
+                    setCustomStartFen(null);
+                  }}
+                  className={`py-2 px-2 rounded-lg text-xs font-semibold border transition flex items-center justify-center gap-1.5 ${
+                    sparringColor === c
+                      ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-300"
+                      : "bg-slate-900/60 border-slate-700/80 text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  <span>{c === "white" ? "♔" : "♚"}</span>
+                  <span className="capitalize">{c}</span>
+                  {summary && (
+                    <span className="text-[10px] opacity-75">
+                      ({summary[c].user_positions})
+                    </span>
+                  )}
+                </button>
+              ))}
+              <button
+                onClick={() => {
+                  setSparringColor("random");
+                  setStudyId("");
+                  setChapterId("");
+                  setCustomStartFen(null);
+                }}
+                className={`py-2 px-2 rounded-lg text-xs font-semibold border transition flex items-center justify-center gap-1.5 ${
+                  sparringColor === "random"
+                    ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-300"
+                    : "bg-slate-900/60 border-slate-700/80 text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                <span>Random</span>
+              </button>
+            </div>
+
+            {/* Study & Chapter scope */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Study Scope</label>
+                <select
+                  value={sparringColor === "random" ? "" : studyId}
+                  onChange={(e) => {
+                    setStudyId(e.target.value);
+                    setChapterId("");
+                  }}
+                  disabled={sparringColor === "random"}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 disabled:opacity-50"
+                >
+                  <option value="">
+                    {sparringColor === "random"
+                      ? "All studies (random color)"
+                      : `All ${sparringColor} studies`}
+                  </option>
+                  {sparringColor !== "random" &&
+                    studiesForColor.map((s) => (
+                      <option key={s.study_id} value={s.study_id}>
+                        {s.name} ({s.chapter_count} ch)
+                      </option>
+                    ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">Chapter (optional)</label>
+                <select
+                  value={sparringColor === "random" ? "" : chapterId}
+                  onChange={(e) => setChapterId(e.target.value)}
+                  disabled={sparringColor === "random" || !studyId}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-2 text-xs text-slate-100 disabled:opacity-50"
+                >
+                  <option value="">All chapters</option>
+                  {sparringColor !== "random" &&
+                    chaptersForStudy.map((ch) => (
+                      <option key={ch.chapter_id} value={ch.chapter_id}>
+                        {ch.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Opponent mode */}
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">Opponent Move Sampling</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => setOpponentMode("realistic")}
+                  className={`py-2 px-2.5 rounded-lg text-xs border transition ${
+                    opponentMode === "realistic"
+                      ? "bg-sky-500/15 border-sky-500/50 text-sky-300 font-semibold"
+                      : "bg-slate-900/60 border-slate-700/80 text-slate-400"
+                  }`}
+                >
+                  Realistic (Explorer %)
+                </button>
+                <button
+                  onClick={() => setOpponentMode("rusty")}
+                  className={`py-2 px-2.5 rounded-lg text-xs border transition ${
+                    opponentMode === "rusty"
+                      ? "bg-amber-500/15 border-amber-500/50 text-amber-300 font-semibold"
+                      : "bg-slate-900/60 border-slate-700/80 text-slate-400"
+                  }`}
+                >
+                  Target Missed / Rusty
+                </button>
+              </div>
+            </div>
+
+            {/* Out-of-book & Elo sliders */}
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                  <span>Out-of-book moves</span>
+                  <span className="font-semibold text-slate-200">{oobMoves}</span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={10}
+                  value={oobMoves}
+                  onChange={(e) => setOobMoves(Number(e.target.value))}
+                  className="w-full accent-emerald-500"
+                />
+              </div>
+              <div>
+                <div className="flex justify-between text-[11px] text-slate-400 mb-1">
+                  <span>Sparring Elo</span>
+                  <span className="font-semibold text-slate-200">{sparringElo}</span>
+                </div>
+                <input
+                  type="range"
+                  min={1500}
+                  max={2500}
+                  step={50}
+                  value={sparringElo}
+                  onChange={(e) => setSparringElo(Number(e.target.value))}
+                  className="w-full accent-sky-500"
+                />
+              </div>
+            </div>
+
+            <label className="flex items-start gap-2 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeGaps}
+                onChange={(e) => setIncludeGaps(e.target.checked)}
+                className="mt-0.5 rounded accent-emerald-500"
+              />
+              <span>
+                <span className="block">Allow unprepared opponent moves</span>
+                <span className="block text-[11px] text-slate-500">
+                  Opponent may play popular Explorer moves (≥4%) outside your studies.
+                </span>
+              </span>
+            </label>
+
+            <button
+              onClick={() => void startNewSession()}
+              disabled={loading}
+              className="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm flex items-center justify-center gap-2 transition disabled:opacity-60"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              {loading ? "Starting..." : session ? "Start New Round" : "Start Sparring"}
+            </button>
+          </div>
         </div>
       </div>
       )}
