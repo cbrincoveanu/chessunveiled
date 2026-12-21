@@ -929,7 +929,7 @@ def _summarize_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
 
 def speed_stats(user_id: str) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
-    since_56 = now - timedelta(days=56)
+    since_84 = now - timedelta(days=84)
     since_28 = now - timedelta(days=28)
     window_start = now - timedelta(days=14)
     with db_session() as conn:
@@ -939,7 +939,7 @@ def speed_stats(user_id: str) -> dict[str, Any]:
             WHERE user_id = %s AND created_at >= %s
             ORDER BY created_at ASC
             """,
-            (user_id, since_56),
+            (user_id, since_84),
         ).fetchall()
         srs = conn.execute(
             """
@@ -1002,31 +1002,32 @@ def speed_stats(user_id: str) -> dict[str, Any]:
     prev_med = _median_ms(previous)
     impulsive = [row for row in last if row["impulsive_fail"]]
 
-    # Build a daily series over the last 56 days, omitting days with no attempts.
-    # Each day includes both overall metrics and a per-400-point-band breakdown
-    # so the chart can compare apples to apples (e.g. 2000-2399 vs 2000-2399).
-    by_day: dict[str, list[dict[str, Any]]] = {}
+    # Build a weekly series (Monday UTC week start) over the last 12 weeks,
+    # omitting weeks with no attempts. Each week includes both overall metrics
+    # and a per-400-point-band breakdown for apples-to-apples comparisons.
+    by_week: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
-        day_key = row["created_at"].astimezone(timezone.utc).date().isoformat()
-        by_day.setdefault(day_key, []).append(dict(row))
+        day = row["created_at"].astimezone(timezone.utc).date()
+        week_start = (day - timedelta(days=day.weekday())).isoformat()
+        by_week.setdefault(week_start, []).append(dict(row))
 
-    daily_trend: list[dict[str, Any]] = []
-    for day_key in sorted(by_day):
-        day_rows = by_day[day_key]
-        day_dt = datetime.fromisoformat(day_key)
-        day_bands: dict[str, list[dict[str, Any]]] = {}
-        for row in day_rows:
-            day_bands.setdefault(_rating_bucket(row["puzzle_rating"]), []).append(row)
+    weekly_trend: list[dict[str, Any]] = []
+    for week_start in sorted(by_week):
+        week_rows = by_week[week_start]
+        week_dt = datetime.fromisoformat(week_start)
+        week_bands: dict[str, list[dict[str, Any]]] = {}
+        for row in week_rows:
+            week_bands.setdefault(_rating_bucket(row["puzzle_rating"]), []).append(row)
         by_band = {
-            bucket: _summarize_slice(day_bands[bucket])
+            bucket: _summarize_slice(week_bands[bucket])
             for bucket in RATING_BANDS
-            if bucket in day_bands
+            if bucket in week_bands
         }
-        daily_trend.append(
+        weekly_trend.append(
             {
-                "date": day_key,
-                "label": day_dt.strftime("%b %-d"),
-                "overall": _summarize_slice(day_rows),
+                "week_start": week_start,
+                "label": week_dt.strftime("%b %-d"),
+                "overall": _summarize_slice(week_rows),
                 "by_band": by_band,
             }
         )
@@ -1035,7 +1036,7 @@ def speed_stats(user_id: str) -> dict[str, Any]:
         "generated_at": now,
         "period_days": 14,
         "bands": bands,
-        "daily_trend": daily_trend,
+        "weekly_trend": weekly_trend,
         "deltas": {
             "accuracy_pct": (
                 round(last_acc - prev_acc, 1)

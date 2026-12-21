@@ -691,8 +691,8 @@ export interface PuzzleSpeedTrendSlice {
   repeat_median_ms: number | null;
 }
 
-export interface PuzzleSpeedDailyPoint {
-  date: string;
+export interface PuzzleSpeedWeeklyPoint {
+  week_start: string;
   label: string;
   overall: PuzzleSpeedTrendSlice;
   by_band: Record<string, PuzzleSpeedTrendSlice>;
@@ -702,7 +702,7 @@ export interface PuzzleSpeedStats {
   generated_at: string;
   period_days: number;
   bands: PuzzleSpeedBand[];
-  daily_trend: PuzzleSpeedDailyPoint[];
+  weekly_trend: PuzzleSpeedWeeklyPoint[];
   deltas: {
     accuracy_pct: number | null;
     avg_ms: number | null;

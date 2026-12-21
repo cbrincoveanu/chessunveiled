@@ -688,22 +688,24 @@ async def test_adaptive_target_floor_and_speed_stats_weekly_trend(make_user):
     assert stats["totals"]["first_sight_attempts"] == 1
     assert stats["totals"]["repeat_attempts"] == 0
     assert stats["totals"]["median_ms_last_14"] is not None
-    # Inactive days are omitted from daily_trend; today has a 1200-1599 entry.
-    assert len(stats["daily_trend"]) == 1
-    assert stats["daily_trend"][0]["overall"]["first_attempts"] == 1
-    assert stats["daily_trend"][0]["by_band"]["1200-1599"]["first_attempts"] == 1
+    # Inactive weeks are omitted from weekly_trend; this week has a 1200-1599 entry.
+    assert len(stats["weekly_trend"]) == 1
+    assert stats["weekly_trend"][0]["overall"]["first_attempts"] == 1
+    assert stats["weekly_trend"][0]["by_band"]["1200-1599"]["first_attempts"] == 1
     assert stats["bands"][0]["bucket"] == "1200-1599"
     assert stats["bands"][0]["first_median_ms"] is not None
 
 
 @pytest.mark.asyncio
-async def test_daily_trend_omits_empty_days_and_splits_by_band(make_user):
+async def test_weekly_trend_omits_empty_weeks_and_splits_by_band(make_user):
     user = make_user("alice")
     _insert_puzzle("p_low", rating=1700)
     _insert_puzzle("p_high", rating=2100)
     now = datetime.now(timezone.utc)
-    day_a = now - timedelta(days=5)
-    day_b = now - timedelta(days=1)
+    week_a_ts = now - timedelta(days=21)
+    week_b_ts = now - timedelta(days=7)
+    week_a = (week_a_ts.date() - timedelta(days=week_a_ts.date().weekday())).isoformat()
+    week_b = (week_b_ts.date() - timedelta(days=week_b_ts.date().weekday())).isoformat()
     with db_session() as conn:
         conn.execute(
             """
@@ -716,17 +718,14 @@ async def test_daily_trend_omits_empty_days_and_splits_by_band(make_user):
                 (%s, 'p_high', 1, TRUE, FALSE, 24000, 2, 12000.0, 2100, 'normal', %s),
                 (%s, 'p_high', 1, TRUE, TRUE, 18000, 2, 9000.0, 2200, 'normal', %s)
             """,
-            (user["id"], day_a, user["id"], day_a, user["id"], day_b),
+            (user["id"], week_a_ts, user["id"], week_a_ts, user["id"], week_b_ts),
         )
     stats = speed_stats(user["id"])
-    assert [point["date"] for point in stats["daily_trend"]] == [
-        day_a.date().isoformat(),
-        day_b.date().isoformat(),
-    ]
-    assert set(stats["daily_trend"][0]["by_band"]) == {"1600-1999", "2000-2399"}
-    assert set(stats["daily_trend"][1]["by_band"]) == {"2000-2399"}
-    assert stats["daily_trend"][0]["by_band"]["2000-2399"]["first_median_ms"] == 24000.0
-    assert stats["daily_trend"][1]["by_band"]["2000-2399"]["first_median_ms"] == 18000.0
+    assert [point["week_start"] for point in stats["weekly_trend"]] == [week_a, week_b]
+    assert set(stats["weekly_trend"][0]["by_band"]) == {"1600-1999", "2000-2399"}
+    assert set(stats["weekly_trend"][1]["by_band"]) == {"2000-2399"}
+    assert stats["weekly_trend"][0]["by_band"]["2000-2399"]["first_median_ms"] == 24000.0
+    assert stats["weekly_trend"][1]["by_band"]["2000-2399"]["first_median_ms"] == 18000.0
 
 
 @pytest.mark.asyncio

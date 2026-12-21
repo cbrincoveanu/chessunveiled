@@ -26,9 +26,9 @@ import type {
   Color,
   PuzzleProgress,
   PuzzleResult,
-  PuzzleSpeedDailyPoint,
   PuzzleSpeedStats,
   PuzzleSpeedTrendSlice,
+  PuzzleSpeedWeeklyPoint,
   PuzzleStart,
 } from "../types";
 
@@ -697,8 +697,8 @@ function SpeedStatsPanel({
     if (!stats) return [];
     const seen = new Set<string>();
     for (const band of stats.bands) seen.add(band.bucket);
-    for (const day of stats.daily_trend ?? []) {
-      for (const bucket of Object.keys(day.by_band)) seen.add(bucket);
+    for (const week of stats.weekly_trend ?? []) {
+      for (const bucket of Object.keys(week.by_band)) seen.add(bucket);
     }
     return BAND_ORDER.filter((b) => seen.has(b));
   }, [stats]);
@@ -709,8 +709,8 @@ function SpeedStatsPanel({
     let bestCount = -1;
     for (const bucket of availableBands) {
       let count = 0;
-      for (const day of stats.daily_trend ?? []) {
-        const slice = day.by_band[bucket];
+      for (const week of stats.weekly_trend ?? []) {
+        const slice = week.by_band[bucket];
         if (slice) count += slice.first_attempts + slice.repeat_attempts;
       }
       if (count > bestCount) {
@@ -742,16 +742,19 @@ function SpeedStatsPanel({
   }
 
   const totals = stats.totals;
-  const trendPoints = (stats.daily_trend ?? [])
-    .map((day: PuzzleSpeedDailyPoint) => {
+  const trendPoints = (stats.weekly_trend ?? [])
+    .map((week: PuzzleSpeedWeeklyPoint) => {
       const slice: PuzzleSpeedTrendSlice | undefined =
-        activeBand === "all" ? day.overall : day.by_band[activeBand];
+        activeBand === "all" ? week.overall : week.by_band[activeBand];
       if (!slice || (slice.first_attempts === 0 && slice.repeat_attempts === 0)) {
         return null;
       }
-      return { date: day.date, label: day.label, ...slice };
+      return { week_start: week.week_start, label: week.label, ...slice };
     })
-    .filter((item): item is { date: string; label: string } & PuzzleSpeedTrendSlice => item !== null);
+    .filter(
+      (item): item is { week_start: string; label: string } & PuzzleSpeedTrendSlice =>
+        item !== null
+    );
 
   return (
     <div className="space-y-3">
@@ -821,11 +824,11 @@ function SpeedStatsPanel({
       <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h3 className="text-sm font-semibold text-slate-100">Daily trend</h3>
+            <h3 className="text-sm font-semibold text-slate-100">Weekly trend</h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {activeBand === "all"
-                ? "All rating bands combined (inactive days omitted)."
-                : `Comparing ${activeBand} puzzles day by day (inactive days omitted).`}
+                ? "All rating bands combined (inactive weeks omitted)."
+                : `Comparing ${activeBand} puzzles week by week (inactive weeks omitted).`}
             </p>
           </div>
           <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
@@ -878,7 +881,7 @@ function SpeedStatsPanel({
             </button>
           </div>
         )}
-        <DailyTrendChart points={trendPoints} mode={trendMode} bandLabel={activeBand} />
+        <WeeklyTrendChart points={trendPoints} mode={trendMode} bandLabel={activeBand} />
       </section>
 
       <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
@@ -955,12 +958,12 @@ function SpeedStatsPanel({
   );
 }
 
-function DailyTrendChart({
+function WeeklyTrendChart({
   points,
   mode,
   bandLabel,
 }: {
-  points: Array<{ date: string; label: string } & PuzzleSpeedTrendSlice>;
+  points: Array<{ week_start: string; label: string } & PuzzleSpeedTrendSlice>;
   mode: "speed" | "accuracy";
   bandLabel: string;
 }) {
@@ -968,7 +971,7 @@ function DailyTrendChart({
     return <p className="text-xs text-slate-500">No attempts in this rating band yet.</p>;
   }
 
-  const width = Math.max(640, points.length * 52);
+  const width = Math.max(640, points.length * 64);
   const height = 172;
   const padLeft = 40;
   const padRight = 22;
@@ -1019,12 +1022,12 @@ function DailyTrendChart({
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-auto"
-          style={{ minWidth: `${Math.min(width, Math.max(320, points.length * 46))}px` }}
+          style={{ minWidth: `${Math.min(width, Math.max(320, points.length * 52))}px` }}
           role="img"
           aria-label={
             mode === "speed"
-              ? `Daily median solve time for ${scope}`
-              : `Daily accuracy for ${scope}`
+              ? `Weekly median solve time for ${scope}`
+              : `Weekly accuracy for ${scope}`
           }
         >
           {gridTicks.map((tick) => {
@@ -1074,11 +1077,11 @@ function DailyTrendChart({
             const fv = firstValues[idx];
             const rv = repeatValues[idx];
             return (
-              <g key={point.date}>
+              <g key={point.week_start}>
                 {fv !== null && (
                   <circle cx={x} cy={yFor(fv)} r="4" className="fill-sky-400">
                     <title>
-                      {`${point.label} · ${scope} first sight: ${
+                      {`Week of ${point.label} · ${scope} first sight: ${
                         mode === "speed" ? `${fv.toFixed(1)}s` : `${fv.toFixed(1)}%`
                       } (${point.first_attempts} tries)`}
                     </title>
@@ -1087,7 +1090,7 @@ function DailyTrendChart({
                 {rv !== null && (
                   <circle cx={x} cy={yFor(rv)} r="3.5" className="fill-emerald-400">
                     <title>
-                      {`${point.label} · ${scope} repeats: ${
+                      {`Week of ${point.label} · ${scope} repeats: ${
                         mode === "speed" ? `${rv.toFixed(1)}s` : `${rv.toFixed(1)}%`
                       } (${point.repeat_attempts} tries)`}
                     </title>
@@ -1118,7 +1121,7 @@ function DailyTrendChart({
           </span>
         </div>
         {points.length < 2 && (
-          <span className="text-slate-500">Trend lines appear after 2 active days.</span>
+          <span className="text-slate-500">Trend lines appear after 2 active weeks.</span>
         )}
       </div>
     </div>

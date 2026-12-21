@@ -181,8 +181,8 @@ every read, mutation, and poll.
 - Speed Stats aggregates first-sight versus repeat median time and accuracy in
   400-point rating bands (`<1200`, `1200-1599`, `1600-1999`, `2000-2399`,
   `2400+`), compares the last 14 days with the preceding 14 (once history
-  exceeds 14 days), provides a per-band daily trend omitting inactive days, and
-  flags impulsive misses.
+  exceeds 14 days), provides a per-band weekly trend omitting inactive weeks,
+  and flags impulsive misses.
 - `GET /api/stats/public` serves anonymous aggregate counts (cached for 60s)
   for the footer Site stats overlay.
 
