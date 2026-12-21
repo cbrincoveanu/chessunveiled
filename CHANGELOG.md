@@ -2,6 +2,69 @@
 
 All notable changes to Chess Unveiled are recorded here.
 
+## v1.1.0 — 2026-12-21
+
+### Added
+
+- Public anonymous **Site stats** overlay (`GET /api/stats/public`, 60-second
+  cache) next to **Privacy & Legal / Impressum** showing registered players,
+  24h/7d active users, puzzle counts, and sparring rounds.
+- Dismissible repertoire conflicts via the new additive `dismissed_conflicts`
+  table (`0002_dismissed_conflicts`): mark intentional alternative moves to
+  quiet the red nav badge and alert banner, or restore them anytime.
+- **Practice unseen** shortcut on the Openings Coverage card, jumping directly
+  into sparring ahead of an unseen reachable position.
+- Fresh-puzzle interleaving in Tactics: when a user has 5+ due puzzles and
+  completes 3 repeats in a row, one fresh puzzle is mixed in (falling back
+  gracefully to a due repeat on Lichess rate limits).
+- Desktop keyboard shortcuts: `Space`/`Enter` to start or advance puzzles, and
+  `←`/`→`/`Home`/`End` to step through Tactics solutions, sparring review, and
+  game deviation analysis.
+- Web App Manifest and home-screen icons (`192`, `512`, maskable `512`, and
+  180×180 `apple-touch-icon.png`) for installing Chess Unveiled on mobile.
+- Per-band inline SVG **Weekly trend** chart in Tactics Speed Stats (Speed /
+  Accuracy toggle, 400-point band selector, inactive weeks omitted) plus
+  median solve times across the KPI row and band table.
+
+### Changed
+
+- Simplified Tactics by removing the theme/difficulty settings panel; Mixed
+  difficulty now runs automatically, rebalanced for brisk Woodpecker volume
+  (10/40/35/10/5 around your puzzle rating, still capped at +750).
+- Switched Speed Stats rating bands back to 400-point groups (`<1200`,
+  `1200-1599`, `1600-1999`, `2000-2399`, `2400+`) with consistent 14-day KPIs
+  and an explicit “vs prior 14 days” comparison state.
+- Deduplicated the Tactics post-puzzle screen and added viewport-height-aware
+  board sizing (`.board-frame`) so short mobile screens keep the board,
+  solution replay, and **Next puzzle** button cleanly visible together.
+- Softened Openings “rusty” move sampling (capped node weights, linear scaling,
+  gentler depth decay, and short branch cooldown) so a single missed or
+  transposed line no longer dominates move 1.
+- Computed Openings Coverage over positions reachable from the starting
+  position, displaying any off-tree positions separately.
+- Updated sparring hints, reveals, and trouble-spot peeks to list all allowed
+  moves when multiple repertoire moves exist.
+- Cleaned up user-facing wording across the landing page, Tactics, Openings,
+  Overview, Stats, Analysis, and Settings.
+- Built the Docker frontend stage on `BUILDPLATFORM` to avoid QEMU `arm64`
+  `npm ci` hangs, and aligned CI to Node 26.
+
+### Fixed
+
+- Saving Settings no longer overwrites `puzzle_rating`, `puzzle_angle`, or
+  `otb_study_id` with stale values, and gap input limits now match backend
+  validation.
+- Moved legacy invalid puzzle-pool cleanup from `/api/puzzles/start` to a
+  one-time startup task, and aligned the post-fetch due query with `mix`.
+- Narrowed the global Lichess Explorer lock so one user’s 429 retry sleep never
+  blocks Explorer requests for everyone else.
+- Avoided a redundant Cloud Eval lookup for missing FENs during sparring review.
+- Floored adaptive puzzle target times at half the baseline (minimum 4s) so a
+  single lucky fast solve does not permanently crush future targets.
+- Fixed `—%` formatting, raw-`ms` deltas, neutral-zero styling, unreachable
+  conflict labels, study-filter reset in Overview, and the omitted `rusty`
+  count in Stats & Mastery.
+
 ## v1.0.0 — 2026-12-15
 
 First public release.

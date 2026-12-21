@@ -3,21 +3,27 @@
 **Multi-user, free-forever, open-source chess trainer.**
 `https://chessunveiled.com`
 
-Chess Unveiled turns your Lichess Studies into a living repertoire sparring partner,
-adds Speed-Gated Rolling Woodpecker puzzles, merges White/Black repertoires by
-position, finds your highest-reach repertoire gaps, and checks real games against
-the exact line you planned.
+Chess Unveiled turns your Lichess Studies into a repertoire sparring partner,
+adds spaced-repetition Woodpecker tactics, merges White/Black repertoires by
+position, finds your highest-reach repertoire gaps, and checks real games
+against the exact line you planned.
 
 - **Sign in with Lichess** using OAuth2 + PKCE — no passwords shared.
-- **Tactics:** first-sight transfer and rolling Woodpecker repetition, with
-  hidden timer/rating/themes until the reveal and rating-aware five-level
-  difficulty sampling (mixed, much easier, easier, normal, harder, much harder).
-- **Openings:** realistic or rusty-targeted sparring, an Overview with the merged
-  FEN graph and Gap Finder, longitudinal Stats & Mastery, and a one-click
+- **Tactics:** first-sight transfer and rolling Woodpecker repetition with
+  hidden timer/rating/themes until reveal, automatic rating-aware mixed
+  difficulty tuned for brisk pattern volume, fresh-puzzle interleaving during
+  repeat backlogs, and Speed Stats with 400-point bands and a per-band weekly
+  trend.
+- **Openings:** realistic or softened rusty-targeted sparring, a **Practice
+  unseen** shortcut, an Overview with the merged FEN graph, dismissible
+  intentional alternatives, and Gap Finder, Stats & Mastery, and a one-click
   annotated starter repertoire (White 1.e4, Black vs 1.e4, Black vs 1.d4).
 - **Analysis:** recent Lichess games, an OTB Lichess Study, or pasted PGN.
-- **No ads, no trackers, no server-side engine.** Shared caches are keyed only by
-  position; all user data is scoped by account and cascades on deletion.
+- **Installable & private:** PWA manifest and home-screen icons, desktop
+  keyboard shortcuts, no ads, no trackers, no third-party analytics, and no
+  server-side engine. The footer **Site stats** overlay shows only anonymous
+  aggregate totals. Shared caches are keyed only by position; all user data is
+  scoped by account and cascades on deletion.
 
 ## Architecture
 
@@ -109,10 +115,12 @@ test -s dist/engine/stockfish.wasm
 ```
 
 The suite covers PKCE login/callback, CSRF, user A vs user B isolation, account
-cascade deletion preserving shared caches, eval-cache poisoning rules,
-transpositions/conflicts, the Gap Finder, sparring with browser-supplied
-out-of-book moves and review, real-game deviations, and Woodpecker SRS
-graduation with expanding review intervals.
+cascade deletion preserving shared caches, anonymous public site stats,
+eval-cache poisoning rules, transpositions, dismissible conflicts, the Gap
+Finder, sparring with softened rusty sampling, browser-supplied out-of-book
+moves and review, real-game deviations, and Woodpecker SRS graduation with
+expanding review intervals, backlog interleaving, and 400-point per-band weekly
+trends.
 
 ## Configuration
 

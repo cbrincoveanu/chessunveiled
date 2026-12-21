@@ -91,7 +91,7 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(
     title="Chess Unveiled",
-    version="1.0.0",
+    version="1.1.0",
     lifespan=lifespan,
     docs_url="/api/docs",
     openapi_url="/api/openapi.json",
