@@ -62,11 +62,27 @@ def test_client_contributions_validate_and_never_overwrite_cloud():
     assert cached["cp"] == 30
 
     illegal = {**legal, "best_move_uci": "e2e5", "depth": 20}
-    bad_depth = {**legal, "depth": 11}
+    bad_depth = {**legal, "depth": 17}
     no_eval = {**legal, "cp": None, "mate": None, "depth": 20}
     result = contribute_evals([illegal, bad_depth, no_eval])
     assert result["accepted"] == 0
     assert result["rejected"] == 3
+
+
+@pytest.mark.asyncio
+async def test_lookup_uses_min_depth_20_for_client_wasm():
+    shallow = {
+        "norm_fen": START_NORM_FEN,
+        "cp": 15,
+        "mate": None,
+        "best_move_uci": "e2e4",
+        "best_move_san": "e4",
+        "pv_san": "e4 e5",
+        "depth": 18,
+    }
+    assert contribute_evals([shallow])["accepted"] == 1
+    assert get_cached_eval(START_NORM_FEN, min_depth=20) is None
+    assert get_cached_eval(START_NORM_FEN, min_depth=18) is not None
 
 
 @pytest.mark.asyncio

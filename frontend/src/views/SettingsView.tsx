@@ -258,7 +258,7 @@ export function SettingsView({
       await api.updateSettings({
         explorer_speeds: form.explorer_speeds,
         explorer_ratings: form.explorer_ratings,
-        browser_engine_depth: form.browser_engine_depth,
+        browser_engine_seconds: form.browser_engine_seconds,
         sparring_elo: form.sparring_elo,
         out_of_book_moves: form.out_of_book_moves,
         gap_max_ply: form.gap_max_ply,
@@ -615,14 +615,15 @@ export function SettingsView({
 
           <div className="grid grid-cols-2 gap-2 text-[11px]">
             <label className="block text-slate-400 space-y-1">
-              <span>Browser engine depth</span>
+              <span>Browser engine think time (s)</span>
               <input
                 type="number"
-                min={12}
-                max={24}
-                value={form.browser_engine_depth}
+                min={0.5}
+                max={10}
+                step={0.5}
+                value={form.browser_engine_seconds}
                 onChange={(event) =>
-                  setForm({ ...form, browser_engine_depth: Number(event.target.value) })
+                  setForm({ ...form, browser_engine_seconds: Number(event.target.value) })
                 }
                 className="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-slate-100"
               />
@@ -694,8 +695,8 @@ export function SettingsView({
             </label>
           </div>
           <p className="text-[10px] text-slate-500">
-            Higher depth is more accurate but slower in your browser. Saved Cloud evals are
-            reused automatically.
+            Time Stockfish spends per position in your browser (default 1s). Saved Cloud evals are
+            reused automatically; local results at depth 18+ are shared with the cache.
           </p>
         </section>
       )}

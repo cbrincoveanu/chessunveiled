@@ -22,6 +22,8 @@ from app.config import (
     FRONTEND_DIST_DIR,
     GITHUB_REPOSITORY_URL,
     MAX_EVAL_CONTRIBUTIONS,
+    MIN_CONTRIBUTE_EVAL_DEPTH,
+    MIN_LOOKUP_EVAL_DEPTH,
     OPERATOR_ADDRESS,
     OPERATOR_CONTACT_EMAIL,
     OPERATOR_NAME,
@@ -128,7 +130,7 @@ app.include_router(auth.router)
 class SettingsUpdate(BaseModel):
     explorer_speeds: list[str] | None = None
     explorer_ratings: list[int] | None = None
-    browser_engine_depth: int | None = Field(default=None, ge=12, le=24)
+    browser_engine_seconds: float | None = Field(default=None, ge=0.5, le=10.0)
     sparring_elo: int | None = Field(default=None, ge=1320, le=3000)
     out_of_book_moves: int | None = Field(default=None, ge=0, le=15)
     gap_min_reach: float | None = Field(default=None, ge=0.0005, le=0.5)
@@ -196,7 +198,21 @@ class EvalContributionItem(BaseModel):
     best_move_uci: str | None = None
     best_move_san: str | None = None
     pv_san: str | None = None
-    depth: int = Field(ge=12, le=30)
+    depth: int = Field(ge=MIN_CONTRIBUTE_EVAL_DEPTH, le=30)
+
+
+class ReviewFallbackEvalItem(BaseModel):
+    norm_fen: str
+    cp: int | None = None
+    mate: int | None = None
+    best_move_uci: str | None = None
+    best_move_san: str | None = None
+    pv_san: str | None = None
+    depth: int = Field(ge=1, le=30)
+
+
+class FinishTrainingRequest(BaseModel):
+    evals: list[ReviewFallbackEvalItem] = Field(default_factory=list, max_length=120)
 
 
 class EvalContributeRequest(BaseModel):
@@ -469,7 +485,7 @@ async def api_repertoire_position(
             eval_data = await lookup_eval(
                 detail["norm_fen"],
                 client,
-                min_depth=int(settings["browser_engine_depth"]),
+                min_depth=MIN_LOOKUP_EVAL_DEPTH,
             )
             eval_missing = eval_data is None
         except Exception:
@@ -480,7 +496,7 @@ async def api_repertoire_position(
         "explorer": explorer_data,
         "eval": eval_data,
         "eval_missing": eval_missing,
-        "engine_depth": int(settings["browser_engine_depth"]),
+        "engine_depth": MIN_LOOKUP_EVAL_DEPTH,
     }
 
 
@@ -540,9 +556,7 @@ async def api_eval_position(
     depth: int | None = Query(default=None, ge=12, le=30),
     user: dict[str, Any] = Depends(require_user),
 ):
-    uid = _user_id(user)
-    settings = load_settings(uid)
-    target_depth = depth or int(settings["browser_engine_depth"])
+    target_depth = depth or MIN_LOOKUP_EVAL_DEPTH
     ev = await lookup_eval(fen, _client(user), min_depth=target_depth)
     return {
         "eval": ev,
@@ -555,9 +569,7 @@ async def api_eval_position(
 async def api_eval_cache_batch(
     payload: EvalBatchRequest, user: dict[str, Any] = Depends(require_user)
 ):
-    uid = _user_id(user)
-    settings = load_settings(uid)
-    depth = payload.depth or int(settings["browser_engine_depth"])
+    depth = payload.depth or MIN_LOOKUP_EVAL_DEPTH
     result = await lookup_batch(payload.fens, _client(user), min_depth=depth)
     result["depth"] = depth
     return result
@@ -768,10 +780,19 @@ async def api_training_prepare_review(
 
 @app.post("/api/training/{session_id}/finish")
 async def api_training_finish(
-    session_id: str, user: dict[str, Any] = Depends(require_user)
+    session_id: str,
+    payload: FinishTrainingRequest | None = None,
+    user: dict[str, Any] = Depends(require_user),
 ):
     try:
-        return await training_manager.finish_and_review(session_id, _user_id(user))
+        fallback = (
+            [item.model_dump() for item in payload.evals]
+            if payload and payload.evals
+            else None
+        )
+        return await training_manager.finish_and_review(
+            session_id, _user_id(user), fallback_evals=fallback
+        )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except MissingEvalsError as exc:

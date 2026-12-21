@@ -35,6 +35,8 @@ FRONTEND_DIST_DIR = Path(
     os.getenv("FRONTEND_DIST_DIR", str(PROJECT_ROOT / "frontend" / "dist"))
 )
 MAX_EVAL_CONTRIBUTIONS = 60
+MIN_CONTRIBUTE_EVAL_DEPTH = 18
+MIN_LOOKUP_EVAL_DEPTH = 20
 OPERATOR_NAME = os.getenv("OPERATOR_NAME", "").strip()
 OPERATOR_CONTACT_EMAIL = os.getenv("OPERATOR_CONTACT_EMAIL", "").strip()
 OPERATOR_ADDRESS = os.getenv("OPERATOR_ADDRESS", "").strip()
@@ -45,7 +47,7 @@ GITHUB_REPOSITORY_URL = os.getenv(
 DEFAULT_SETTINGS: dict[str, object] = {
     "explorer_speeds": ["rapid", "classical"],
     "explorer_ratings": [1600, 1800, 2000, 2200, 2500],
-    "browser_engine_depth": 18,
+    "browser_engine_seconds": 1.0,
     "sparring_elo": 2000,
     "out_of_book_moves": 3,
     "gap_min_reach": 0.005,

@@ -58,7 +58,7 @@ IDs live in `EXAMPLE_STUDIES` as public product content, not seeded user data.
 - `sessions` — SHA-256 hash of the opaque cookie token, expiry.
 - `oauth_states` — one-time PKCE state + verifier, ten-minute TTL.
 - `user_settings` — JSONB settings, including the Lichess username and
-  browser-engine depth.
+  browser-engine think time (`browser_engine_seconds`, default 1s).
 - `studies` — `(user_id, study_id)`, independent per user, raw PGN and sync
   metadata.
 - `chapters` — `(user_id, chapter_id)`, chapter metadata and start FEN.
@@ -137,7 +137,9 @@ every read, mutation, and poll.
 3. `POST /api/eval/contribute` accepts at most 60 positions.
 4. `normalize_fen()` validates every FEN; `best_move_uci` must be legal unless
    the position is terminal; `cp` is clamped to ±10000; `mate` to ±100; depth
-   must be 12–30.
+   must be 18–30 for shared cache contributions (cache lookups default to depth
+   20 for `client_wasm` rows). Shallow browser evals may be passed transiently to
+   round review without entering `eval_cache`.
 5. `client_wasm` can never overwrite `cloud`; it may insert or replace an
    existing `client_wasm` row only at a strictly greater depth.
 
@@ -181,8 +183,9 @@ every read, mutation, and poll.
 - Speed Stats aggregates first-sight versus repeat median time and accuracy in
   400-point rating bands (`<1200`, `1200-1599`, `1600-1999`, `2000-2399`,
   `2400+`), compares the last 14 days with the preceding 14 (once history
-  exceeds 14 days), provides a per-band weekly trend omitting inactive weeks,
-  and flags impulsive misses.
+  exceeds 14 days), provides a per-band weekly trend with median + IQR (hiding
+  series/weeks with `n < 12`), keeps long solves intact, and flags impulsive
+  misses.
 - `GET /api/stats/public` serves anonymous aggregate counts (cached for 60s)
   for the footer Site stats overlay.
 

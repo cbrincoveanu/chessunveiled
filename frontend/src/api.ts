@@ -57,6 +57,16 @@ function body(payload: unknown): RequestInit {
   return { method: "POST", body: JSON.stringify(payload) };
 }
 
+export interface EvalContribution {
+  norm_fen: string;
+  cp: number | null;
+  mate: number | null;
+  best_move_uci: string | null;
+  best_move_san: string | null;
+  pv_san: string;
+  depth: number;
+}
+
 export const api = {
   me: () => request<AuthState>("/api/auth/me"),
   meta: () => request<MetaInfo>("/api/meta"),
@@ -195,17 +205,7 @@ export const api = {
       body: JSON.stringify({ fens, depth: depth ?? null }),
     }),
 
-  contributeEvals: (
-    positions: Array<{
-      norm_fen: string;
-      cp: number | null;
-      mate: number | null;
-      best_move_uci: string | null;
-      best_move_san: string | null;
-      pv_san: string;
-      depth: number;
-    }>
-  ) =>
+  contributeEvals: (positions: EvalContribution[]) =>
     request<{ accepted: number; rejected: number; errors: string[] }>(
       "/api/eval/contribute",
       { method: "POST", body: JSON.stringify({ positions }) }
@@ -287,10 +287,15 @@ export const api = {
       { method: "POST" }
     ),
 
-  finishTrainingReview: (sessionId: string) =>
+  finishTrainingReview: (
+    sessionId: string,
+    evals?: EvalContribution[]
+  ) =>
     request<TrainingSessionState>(
       `/api/training/${encodeURIComponent(sessionId)}/finish`,
-      { method: "POST" }
+      evals && evals.length > 0
+        ? { method: "POST", body: JSON.stringify({ evals }) }
+        : { method: "POST" }
     ),
 
   checkGamePgn: (pgn: string, color: Color | null, evaluate_deviation = true) =>
@@ -345,5 +350,4 @@ export const api = {
     request<PuzzleSpeedStats>("/api/puzzles/speed-stats"),
 };
 
-export type EvalContribution = Parameters<typeof api.contributeEvals>[0][number];
 export type { EvalData };

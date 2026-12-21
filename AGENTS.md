@@ -46,7 +46,10 @@ no lint/formatter configuration.
   Stockfish package. Browser WASM is the only non-Cloud engine.
 - **Eval cache:** Cloud rows are immutable to client contributions. A
   `client_wasm` row may be inserted or upgraded only at greater depth. Validate
-  FENs, legality, eval bounds, and 12–30 depth.
+  FENs, legality, eval bounds, and 18–30 depth (`MIN_CONTRIBUTE_EVAL_DEPTH`);
+  shared cache lookups default to depth 20 (`MIN_LOOKUP_EVAL_DEPTH`). Shallow
+  browser evals (from `browser_engine_seconds`, default 1s) are passed
+  transiently to `/api/training/{id}/finish` instead of entering `eval_cache`.
 - **Review flow:** `/api/train/prepare-review` returns missing FENs; the client
   evaluates them and calls `/api/eval/contribute`, then `/api/train/finish`.
 - **CSRF:** frontend `api.ts` always sends `X-Requested-With: ChessUnveiled` on

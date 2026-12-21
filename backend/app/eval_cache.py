@@ -5,7 +5,7 @@ from typing import Any
 import chess
 
 from app.chess_utils import ensure_full_fen, format_eval_label, normalize_fen
-from app.config import MAX_EVAL_CONTRIBUTIONS
+from app.config import MAX_EVAL_CONTRIBUTIONS, MIN_CONTRIBUTE_EVAL_DEPTH
 from app.db import db_session
 from app.lichess import LichessClient
 
@@ -106,7 +106,9 @@ MAX_BATCH_FENS = 120
 MAX_CONTRIBUTIONS = MAX_EVAL_CONTRIBUTIONS
 
 
-def _validate_contribution(item: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+def _validate_eval(
+    item: dict[str, Any], *, min_depth: int = MIN_CONTRIBUTE_EVAL_DEPTH
+) -> tuple[dict[str, Any] | None, str | None]:
     try:
         raw_fen = str(item.get("norm_fen") or item.get("fen") or "")
         norm_fen = normalize_fen(raw_fen)
@@ -115,8 +117,8 @@ def _validate_contribution(item: dict[str, Any]) -> tuple[dict[str, Any] | None,
         return None, "Invalid FEN"
 
     depth = item.get("depth")
-    if not isinstance(depth, int) or not 12 <= depth <= 30:
-        return None, "depth must be an integer between 12 and 30"
+    if not isinstance(depth, int) or not min_depth <= depth <= 30:
+        return None, f"depth must be an integer between {min_depth} and 30"
 
     best_move_uci = item.get("best_move_uci")
     best_move_san = item.get("best_move_san")
@@ -165,6 +167,17 @@ def _validate_contribution(item: dict[str, Any]) -> tuple[dict[str, Any] | None,
         },
         None,
     )
+
+
+def _validate_contribution(item: dict[str, Any]) -> tuple[dict[str, Any] | None, str | None]:
+    return _validate_eval(item, min_depth=MIN_CONTRIBUTE_EVAL_DEPTH)
+
+
+def validate_review_eval(item: dict[str, Any]) -> dict[str, Any] | None:
+    checked, _error = _validate_eval(item, min_depth=1)
+    if checked is None:
+        return None
+    return _format_eval({**checked, "source": "client_wasm"})
 
 
 def contribute_evals(items: list[dict[str, Any]]) -> dict[str, Any]:

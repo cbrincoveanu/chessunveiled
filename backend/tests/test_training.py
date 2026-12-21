@@ -137,6 +137,46 @@ async def test_sparring_review_and_game_check(make_user):
     assert review["review"]["moves"]
     assert review["phase"] == "finished"
 
+
+@pytest.mark.asyncio
+async def test_finish_and_review_accepts_shallow_fallback_without_caching(make_user):
+    from app.eval_cache import get_cached_eval
+
+    user = make_user("alice")
+    _seed(user["id"], "TEST1234", PGN)
+    fake = FakeLichess()
+    manager = TrainingManager()
+    start_fen = _fen_after(["e4", "e6", "d4", "d5", "e5"])
+    state = await manager.start_session(
+        user["id"], fake, color="black", start_fen=start_fen, out_of_book_moves=0
+    )
+    session_id = state["session_id"]
+    await manager.submit_move(session_id, user["id"], "c8d7", fake)
+    sess = manager.get_session(session_id, user["id"])
+    fens = [sess["start_fen"]] + [move["to_fen"] for move in sess["history"]]
+    fallback = []
+    for fen in dict.fromkeys(fens):
+        board = chess.Board(ensure_full_fen(fen))
+        move = next(iter(board.legal_moves))
+        fallback.append(
+            {
+                "norm_fen": fen,
+                "cp": 0,
+                "mate": None,
+                "best_move_uci": move.uci(),
+                "best_move_san": board.san(move),
+                "pv_san": board.san(move),
+                "depth": 15,
+            }
+        )
+    review = await manager.finish_and_review(
+        session_id, user["id"], fallback_evals=fallback
+    )
+    assert review["review"] is not None
+    assert review["phase"] == "finished"
+    for fen in dict.fromkeys(fens):
+        assert get_cached_eval(fen) is None
+
     dashboard = get_training_dashboard(user["id"], "black")
     assert dashboard["overview"]["rounds_played"] == 1
     assert dashboard["overview"]["total_positions"] > 0

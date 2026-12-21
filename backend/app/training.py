@@ -19,8 +19,9 @@ from app.chess_utils import (
     score_to_user_cp,
     turn_color,
 )
+from app.config import MIN_LOOKUP_EVAL_DEPTH
 from app.db import db_session, load_settings
-from app.eval_cache import get_cached_eval, lookup_batch
+from app.eval_cache import get_cached_eval, lookup_batch, validate_review_eval
 from app.lichess import LichessClient
 from app.repertoire import detect_scope_entry, load_graph_adjacency
 
@@ -646,15 +647,17 @@ class TrainingManager:
         self, session_id: str, user_id: str, lichess: LichessClient
     ) -> dict[str, Any]:
         sess = self.get_session(session_id, user_id)
-        settings = load_settings(user_id)
-        depth = int(settings["browser_engine_depth"])
+        depth = MIN_LOOKUP_EVAL_DEPTH
         fens = [sess["start_fen"]] + [move["to_fen"] for move in sess["history"]]
         result = await lookup_batch(list(dict.fromkeys(fens)), lichess, min_depth=depth)
         result["depth"] = depth
         return result
 
     async def finish_and_review(
-        self, session_id: str, user_id: str
+        self,
+        session_id: str,
+        user_id: str,
+        fallback_evals: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         sess = self.get_session(session_id, user_id)
         sess["phase"] = "finished"
@@ -672,15 +675,23 @@ class TrainingManager:
             sess["review"] = review
             return self._serialize_state(sess)
 
+        transient: dict[str, dict[str, Any]] = {}
+        for item in fallback_evals or []:
+            checked = validate_review_eval(item)
+            if checked is not None:
+                transient[checked["norm_fen"]] = checked
+
         fens = [sess["start_fen"]] + [move["to_fen"] for move in sess["history"]]
         evals: dict[str, dict[str, Any]] = {}
         missing: list[str] = []
         for fen in dict.fromkeys(fens):
             cached = get_cached_eval(fen)
-            if cached is None:
-                missing.append(fen)
-            else:
+            if cached is not None:
                 evals[fen] = cached
+            elif fen in transient:
+                evals[fen] = transient[fen]
+            else:
+                missing.append(fen)
         if missing:
             raise MissingEvalsError(missing)
 

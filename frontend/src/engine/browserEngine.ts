@@ -213,19 +213,22 @@ export class BrowserEngine {
     });
   }
 
-  evaluatePosition(fen: string, depth = 16): Promise<EvalData> {
+  evaluatePosition(fen: string, seconds = 1): Promise<EvalData> {
     return this.enqueue(async () => {
       await this.init();
-      const targetDepth = Math.max(12, Math.min(30, depth));
+      const targetMs = Math.round(Math.max(0.5, Math.min(10, seconds)) * 1000);
       this.send("setoption name UCI_LimitStrength value false");
       this.send("setoption name MultiPV value 1");
       this.send(`position fen ${fullFen(fen)}`);
       const lines: string[] = [];
-      const bestmove = this.waitFor((line) => {
-        lines.push(line);
-        return line.startsWith("bestmove ") ? line : null;
-      }, 60000);
-      this.send(`go depth ${targetDepth}`);
+      const bestmove = this.waitFor(
+        (line) => {
+          lines.push(line);
+          return line.startsWith("bestmove ") ? line : null;
+        },
+        Math.max(30000, targetMs + 15000)
+      );
+      this.send(`go movetime ${targetMs}`);
       await bestmove;
       return toEvalData(fen, parseUciEvaluation(lines, fen));
     });
@@ -233,12 +236,12 @@ export class BrowserEngine {
 
   async evaluatePositions(
     fens: string[],
-    depth: number,
+    seconds: number,
     onProgress?: (done: number, total: number) => void
   ): Promise<EvalData[]> {
     const results: EvalData[] = [];
     for (let index = 0; index < fens.length; index += 1) {
-      results.push(await this.evaluatePosition(fens[index], depth));
+      results.push(await this.evaluatePosition(fens[index], seconds));
       onProgress?.(index + 1, fens.length);
     }
     return results;

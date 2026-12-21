@@ -3,7 +3,9 @@ import type { EvalContribution } from "../api";
 import type { Color, EvalData } from "../types";
 import { getBrowserEngine } from "./browserEngine";
 
-function contribution(evaluation: EvalData): EvalContribution {
+export const MIN_CONTRIBUTE_EVAL_DEPTH = 18;
+
+export function toEvalContribution(evaluation: EvalData): EvalContribution {
   return {
     norm_fen: evaluation.norm_fen,
     cp: evaluation.cp,
@@ -16,27 +18,28 @@ function contribution(evaluation: EvalData): EvalContribution {
 }
 
 export async function contributeEvaluations(items: EvalData[]): Promise<void> {
-  for (let index = 0; index < items.length; index += 60) {
-    const batch = items.slice(index, index + 60).map(contribution);
+  const qualified = items.filter((item) => item.depth >= MIN_CONTRIBUTE_EVAL_DEPTH);
+  for (let index = 0; index < qualified.length; index += 60) {
+    const batch = qualified.slice(index, index + 60).map(toEvalContribution);
     if (batch.length > 0) await api.contributeEvals(batch);
   }
 }
 
 export async function ensureEval(
   fen: string,
-  depth: number,
-  label?: string
+  seconds: number,
+  _label?: string
 ): Promise<EvalData> {
-  const cloud = await api.evalPosition(fen, depth);
+  const cloud = await api.evalPosition(fen);
   if (cloud.eval) return cloud.eval;
-  const local = await getBrowserEngine().evaluatePosition(fen, depth);
+  const local = await getBrowserEngine().evaluatePosition(fen, seconds);
   await contributeEvaluations([local]);
   return local;
 }
 
 export async function evaluateAndContribute(
   fens: string[],
-  depth: number,
+  seconds: number,
   onProgress?: (done: number, total: number, label: string) => void,
   options?: { skipCloudLookup?: boolean }
 ): Promise<Record<string, EvalData>> {
@@ -46,13 +49,13 @@ export async function evaluateAndContribute(
   for (let index = 0; index < unique.length; index += 1) {
     onProgress?.(index, unique.length, `Analyzing position ${index + 1}/${unique.length} in your browser…`);
     if (skipCloud) {
-      evaluations.push(await getBrowserEngine().evaluatePosition(unique[index], depth));
+      evaluations.push(await getBrowserEngine().evaluatePosition(unique[index], seconds));
     } else {
-      const cloud = await api.evalPosition(unique[index], depth);
+      const cloud = await api.evalPosition(unique[index]);
       if (cloud.eval) {
         evaluations.push(cloud.eval);
       } else {
-        evaluations.push(await getBrowserEngine().evaluatePosition(unique[index], depth));
+        evaluations.push(await getBrowserEngine().evaluatePosition(unique[index], seconds));
       }
     }
     onProgress?.(index + 1, unique.length, `Analyzed ${index + 1}/${unique.length}`);

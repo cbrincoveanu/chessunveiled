@@ -133,7 +133,7 @@ export interface ConflictFocus {
 export interface SettingsData {
   explorer_speeds: string[];
   explorer_ratings: number[];
-  browser_engine_depth: number;
+  browser_engine_seconds: number;
   sparring_elo: number;
   out_of_book_moves: number;
   gap_min_reach: number;

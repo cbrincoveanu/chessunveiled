@@ -25,7 +25,7 @@ import { EvalBar } from "../components/EvalBar";
 import { StatsPanel } from "../components/StatsPanel";
 import { shouldIgnoreKeyEvent } from "../keyboard";
 import { RepertoireView } from "./RepertoireView";
-import { evaluateAndContribute } from "../engine/evalFlow";
+import { evaluateAndContribute, toEvalContribution } from "../engine/evalFlow";
 import { getBrowserEngine } from "../engine/browserEngine";
 import type {
   ArrowShape,
@@ -362,16 +362,20 @@ export function TrainView({
     setError(null);
     try {
       const prepared = await api.prepareTrainingReview(id);
+      let fallbackEvals = undefined;
       if (prepared.missing.length > 0) {
-        await evaluateAndContribute(
+        const evaluated = await evaluateAndContribute(
           prepared.missing,
-          prepared.depth,
+          settings?.browser_engine_seconds ?? 1,
           (_done, _total, label) => setReviewProgress(`${label}`),
           { skipCloudLookup: true }
         );
+        fallbackEvals = Object.values(evaluated)
+          .filter((item) => item.source === "client_wasm")
+          .map(toEvalContribution);
       }
       setReviewProgress("Scoring your round…");
-      const reviewed = await api.finishTrainingReview(id);
+      const reviewed = await api.finishTrainingReview(id, fallbackEvals);
       setSession(reviewed);
       setReviewPly(reviewed.review?.moves.length ? reviewed.review.moves.length - 1 : null);
     } catch (err) {
