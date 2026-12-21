@@ -184,9 +184,9 @@ every read, mutation, and poll.
   400-point rating bands (`<1200`, `1200-1599`, `1600-1999`, `2000-2399`,
   `2400+`), compares the last 14 days with the preceding 14 (once history
   exceeds 14 days), provides a per-band weekly trend with median puzzles/min +
-  IQR and accuracy (hiding series/weeks with `n < 12`) plus a weekly Volume
-  bar chart (all active weeks), keeps long solves intact, and flags impulsive
-  misses.
+  IQR, accuracy, and baseline fast-solve rate (hiding series/weeks with
+  `n < 12`) plus a weekly Volume bar chart (all active weeks), keeps long solves
+  intact, and flags impulsive misses.
 - `GET /api/stats/public` serves anonymous aggregate counts (cached for 60s)
   for the footer Site stats overlay.
 

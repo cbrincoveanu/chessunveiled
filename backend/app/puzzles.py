@@ -74,10 +74,15 @@ def _user_moves(solution: list[str]) -> int:
     return max(1, math.ceil(len(solution) / 2))
 
 
+def _fast_threshold_for_plies(plies: int) -> int:
+    baseline = DEFAULT_BASE_MS + DEFAULT_PER_PLY_MS * max(1, int(plies))
+    return int(round(baseline * FAST_MULTIPLIER))
+
+
 def baseline_for(solution: list[str]) -> tuple[int, int, int]:
     plies = _user_moves(solution)
     baseline = DEFAULT_BASE_MS + DEFAULT_PER_PLY_MS * plies
-    return plies, baseline, int(round(baseline * FAST_MULTIPLIER))
+    return plies, baseline, _fast_threshold_for_plies(plies)
 
 
 def _puzzle_dict(row: dict[str, Any]) -> dict[str, Any]:
@@ -902,6 +907,18 @@ def _accuracy_pct(items: list[dict[str, Any]]) -> float | None:
     return round(100.0 * sum(1 for item in items if item["solved"]) / len(items), 1)
 
 
+def _fast_rate_pct(items: list[dict[str, Any]]) -> float | None:
+    if not items:
+        return None
+    hits = sum(
+        1
+        for item in items
+        if item["solved"]
+        and int(item["elapsed_ms"]) <= _fast_threshold_for_plies(int(item["user_plies"]))
+    )
+    return round(100.0 * hits / len(items), 1)
+
+
 def _avg_ms(items: list[dict[str, Any]]) -> float | None:
     if not items:
         return None
@@ -930,11 +947,13 @@ def _summarize_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "first_attempts": len(first),
         "first_accuracy": _accuracy_pct(first),
+        "first_fast_rate": _fast_rate_pct(first),
         "first_median_ms": _median_ms(first),
         "first_q1_ms": first_q1,
         "first_q3_ms": first_q3,
         "repeat_attempts": len(repeat),
         "repeat_accuracy": _accuracy_pct(repeat),
+        "repeat_fast_rate": _fast_rate_pct(repeat),
         "repeat_median_ms": _median_ms(repeat),
         "repeat_q1_ms": repeat_q1,
         "repeat_q3_ms": repeat_q3,

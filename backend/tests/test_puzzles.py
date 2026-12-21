@@ -754,6 +754,8 @@ async def test_weekly_trend_computes_iqr_and_keeps_long_attempts(make_user):
     assert band_slice["first_median_ms"] == 15000.0
     assert band_slice["first_q1_ms"] == 10000.0
     assert band_slice["first_q3_ms"] == 20000.0
+    # user_plies=2 => baseline 14s, fast threshold 17.5s => 3 of 5 solved fast.
+    assert band_slice["first_fast_rate"] == 60.0
 
 
 @pytest.mark.asyncio

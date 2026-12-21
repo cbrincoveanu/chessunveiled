@@ -698,7 +698,7 @@ function SpeedStatsPanel({
   stats: PuzzleSpeedStats | null;
   loading: boolean;
 }) {
-  const [trendMode, setTrendMode] = useState<"speed" | "accuracy" | "volume">("speed");
+  const [trendMode, setTrendMode] = useState<"speed" | "accuracy" | "fast" | "volume">("speed");
   const [selectedBand, setSelectedBand] = useState<string | null>(null);
 
   const availableBands = useMemo(() => {
@@ -850,12 +850,16 @@ function SpeedStatsPanel({
                 ? activeBand === "all"
                   ? `All rating bands combined · median puzzles/min & IQR (higher is faster, n ≥ ${MIN_TREND_SAMPLES}).`
                   : `Comparing ${activeBand} puzzles · median puzzles/min & IQR (higher is faster, n ≥ ${MIN_TREND_SAMPLES}).`
+                : trendMode === "fast"
+                ? activeBand === "all"
+                  ? `All rating bands combined · % solved right & within baseline target (n ≥ ${MIN_TREND_SAMPLES}).`
+                  : `Comparing ${activeBand} puzzles · % solved right & within baseline target (n ≥ ${MIN_TREND_SAMPLES}).`
                 : activeBand === "all"
                 ? `All rating bands combined · accuracy (n ≥ ${MIN_TREND_SAMPLES}).`
                 : `Comparing ${activeBand} puzzles · accuracy (n ≥ ${MIN_TREND_SAMPLES}).`}
             </p>
           </div>
-          <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
+          <div className="inline-flex flex-wrap rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
             <button
               onClick={() => setTrendMode("speed")}
               className={`px-2.5 py-1 rounded-md font-semibold ${
@@ -875,6 +879,16 @@ function SpeedStatsPanel({
               }`}
             >
               Accuracy (%)
+            </button>
+            <button
+              onClick={() => setTrendMode("fast")}
+              className={`px-2.5 py-1 rounded-md font-semibold ${
+                trendMode === "fast"
+                  ? "bg-emerald-500/20 text-emerald-300"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              Fast &amp; right (%)
             </button>
             <button
               onClick={() => setTrendMode("volume")}
@@ -1005,7 +1019,7 @@ function WeeklyTrendChart({
 }: {
   points: Array<{ week_start: string; label: string } & PuzzleSpeedTrendSlice>;
   hiddenWeekCount: number;
-  mode: "speed" | "accuracy" | "volume";
+  mode: "speed" | "accuracy" | "fast" | "volume";
   bandLabel: string;
 }) {
   if (points.length === 0) {
@@ -1142,11 +1156,15 @@ function WeeklyTrendChart({
 
   const firstValues = points.map((p) => {
     if (p.first_attempts < MIN_TREND_SAMPLES) return null;
-    return mode === "speed" ? msToPerMin(p.first_median_ms) : p.first_accuracy;
+    if (mode === "speed") return msToPerMin(p.first_median_ms);
+    if (mode === "fast") return p.first_fast_rate;
+    return p.first_accuracy;
   });
   const repeatValues = points.map((p) => {
     if (p.repeat_attempts < MIN_TREND_SAMPLES) return null;
-    return mode === "speed" ? msToPerMin(p.repeat_median_ms) : p.repeat_accuracy;
+    if (mode === "speed") return msToPerMin(p.repeat_median_ms);
+    if (mode === "fast") return p.repeat_fast_rate;
+    return p.repeat_accuracy;
   });
   // Strictly decreasing transform: faster q1_ms becomes the upper pace bound,
   // and slower q3_ms becomes the lower pace bound.
@@ -1170,7 +1188,7 @@ function WeeklyTrendChart({
     ...repeatIqrs.map((r) => (r ? r[1] : null)),
   ].filter((v): v is number => v !== null && Number.isFinite(v));
   const maxY =
-    mode === "accuracy"
+    mode === "accuracy" || mode === "fast"
       ? 100
       : Math.max(1, Math.ceil(Math.max(0.5, ...numeric) * 1.15 * 2) / 2);
 
@@ -1201,6 +1219,8 @@ function WeeklyTrendChart({
           aria-label={
             mode === "speed"
               ? `Weekly median puzzles per minute and IQR for ${scope}`
+              : mode === "fast"
+              ? `Weekly fast-solve rate for ${scope}`
               : `Weekly accuracy for ${scope}`
           }
         >
@@ -1288,6 +1308,8 @@ function WeeklyTrendChart({
                       {`Week of ${point.label} · ${scope} first sight: ${
                         mode === "speed"
                           ? `med ${fv.toFixed(1)}/min (${formatSeconds(point.first_median_ms)})`
+                          : mode === "fast"
+                          ? `${fv.toFixed(1)}% fast & right`
                           : `${fv.toFixed(1)}%`
                       }${
                         fi ? ` · IQR ${fi[0].toFixed(1)}–${fi[1].toFixed(1)}/min` : ""
@@ -1301,6 +1323,8 @@ function WeeklyTrendChart({
                       {`Week of ${point.label} · ${scope} repeats: ${
                         mode === "speed"
                           ? `med ${rv.toFixed(1)}/min (${formatSeconds(point.repeat_median_ms)})`
+                          : mode === "fast"
+                          ? `${rv.toFixed(1)}% fast & right`
                           : `${rv.toFixed(1)}%`
                       }${
                         ri ? ` · IQR ${ri[0].toFixed(1)}–${ri[1].toFixed(1)}/min` : ""
