@@ -2,7 +2,7 @@
 
 **Project:** Chess Unveiled (`https://chessunveiled.com`)
 **License:** GPL-3.0-or-later
-**Status:** v1.1.0
+**Status:** v1.2.0
 
 ## 1. Product
 

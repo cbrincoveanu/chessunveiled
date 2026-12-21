@@ -2,6 +2,48 @@
 
 All notable changes to Chess Unveiled are recorded here.
 
+## v1.2.0 — 2026-12-21
+
+### Added
+
+- **Fast & right (%)** weekly trend tab in Tactics Speed Stats measuring the
+  percentage of attempts solved correctly within the fixed baseline target
+  (`8s + 3s/move × 1.25`), computable retroactively with no database migration.
+- **Volume** weekly trend tab showing stacked first-sight and repeat attempt
+  counts across all active weeks (no minimum sample hiding).
+- Interquartile range (IQR, 25th–75th percentile) whisker bars on the weekly
+  Speed trend chart, paired with an `n ≥ 12` minimum sample gate per series/week
+  while keeping long solves intact.
+- **Tap to start** overlay on the idle Openings sparring board and a **Random**
+  color option alongside White and Black.
+- Transient fallback evaluation support on `POST /api/training/{id}/finish` so
+  sparring round reviews succeed on slower devices even when a browser engine
+  run finishes below the shared cache contribution threshold.
+
+### Changed
+
+- Moved the Tactics post-puzzle verdict card (`Solved fast!`, solution replay,
+  and **Next puzzle**) to the top of the right column on desktop (staying
+  directly below the board on mobile) to reduce scrolling.
+- Switched the weekly **Speed** trend chart from seconds to **puzzles per
+  minute** (`Speed (/min)`) so upward trends mean faster solving, with reversed
+  IQR bounds and median seconds still shown in tooltips.
+- Unified board sizing across Tactics, Openings (Sparring and Overview), and
+  Analysis (`400px` at `md`, `480px` at `lg`) and added a desktop
+  viewport-height cap (`100dvh - 220px`) on `.board-frame` so shorter laptops
+  avoid unnecessary vertical scrollbars.
+- Added an **Openings** header matching Tactics, right-aligned **Sparring /
+  Overview / Stats & Mastery**, moved the streak/mastery chip into the
+  **Sparring Setup** header, kept **Sparring Setup** always visible (below live
+  feedback during a round), defaulted to **Random** color and **Target Missed /
+  Rusty**, removed the idle `"Opening Sparring"` label above the board, and
+  renamed **Include uncovered popular moves** to **Allow unprepared opponent
+  moves** with a short explanation.
+- Replaced the user-facing **Browser engine depth** setting with **Browser
+  engine think time (s)** (`browser_engine_seconds`, default `1s`, range
+  `0.5–10s`, using `go movetime`) and raised shared eval cache thresholds to
+  contribute at depth `18+` and look up `client_wasm` rows at depth `20+`.
+
 ## v1.1.0 — 2026-12-21
 
 ### Added

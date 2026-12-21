@@ -12,13 +12,18 @@ against the exact line you planned.
 - **Tactics:** first-sight transfer and rolling Woodpecker repetition with
   hidden timer/rating/themes until reveal, automatic rating-aware mixed
   difficulty tuned for brisk pattern volume, fresh-puzzle interleaving during
-  repeat backlogs, and Speed Stats with 400-point bands and a per-band weekly
-  trend.
-- **Openings:** realistic or softened rusty-targeted sparring, a **Practice
-  unseen** shortcut, an Overview with the merged FEN graph, dismissible
-  intentional alternatives, and Gap Finder, Stats & Mastery, and a one-click
-  annotated starter repertoire (White 1.e4, Black vs 1.e4, Black vs 1.d4).
-- **Analysis:** recent Lichess games, an OTB Lichess Study, or pasted PGN.
+  repeat backlogs, and Speed Stats with 400-point bands and per-band weekly
+  trends (**Speed (/min)** with IQR, **Accuracy (%)**, **Fast & right (%)**,
+  and **Volume**).
+- **Openings:** one-tap sparring (defaulting to random color and softened
+  rusty-targeted lines), always-visible setup with optional unprepared
+  Explorer moves, a **Practice unseen** shortcut, an Overview with the merged
+  FEN graph, dismissible intentional alternatives, Gap Finder, Stats & Mastery,
+  and a one-click annotated starter repertoire (White 1.e4, Black vs 1.e4, Black
+  vs 1.d4).
+- **Analysis:** recent Lichess games, an OTB Lichess Study, or pasted PGN with
+  configurable browser Stockfish think time (default 1s) and Cloud-first eval
+  caching.
 - **Installable & private:** PWA manifest and home-screen icons, desktop
   keyboard shortcuts, no ads, no trackers, no third-party analytics, and no
   server-side engine. The footer **Site stats** overlay shows only anonymous
