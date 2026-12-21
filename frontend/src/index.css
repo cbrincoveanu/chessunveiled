@@ -44,6 +44,14 @@ cg-board {
 
 @media (min-width: 768px) {
   .board-frame {
-    max-width: 520px;
+    max-width: min(400px, calc(100vh - 220px));
+    max-width: min(400px, calc(100dvh - 220px));
+  }
+}
+
+@media (min-width: 1024px) {
+  .board-frame {
+    max-width: min(480px, calc(100vh - 220px));
+    max-width: min(480px, calc(100dvh - 220px));
   }
 }

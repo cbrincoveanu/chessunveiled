@@ -602,7 +602,7 @@ export function GameCheckView({ settings }: GameCheckViewProps) {
 
       {/* Interactive Single-Game Deviation Viewer */}
       {result && (
-        <div className="grid grid-cols-1 md:grid-cols-[400px_minmax(0,1fr)] lg:grid-cols-[480px_minmax(0,1fr)] gap-4 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,480px)_minmax(0,1fr)] gap-3 sm:gap-4 items-start">
           {/* Board + Stepper */}
           <div className="min-w-0 w-full space-y-2.5">
             <ChessBoard

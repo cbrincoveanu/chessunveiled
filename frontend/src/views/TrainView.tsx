@@ -584,39 +584,35 @@ export function TrainView({
           }}
         />
       ) : (
-      <div className="grid grid-cols-1 md:grid-cols-[420px_minmax(0,1fr)] lg:grid-cols-[500px_minmax(0,1fr)] gap-4 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,480px)_minmax(0,1fr)] gap-3 sm:gap-4 items-start">
         {/* Left Column: Board & Quick Actions */}
-        <div className="min-w-0 w-full space-y-2.5">
-          {/* Compact Status Bar above board */}
-          <div className="board-frame flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              {session ? (
-                <>
-                  <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
-                      session.phase === "in_book"
-                        ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
-                        : session.phase === "out_of_book"
-                        ? "bg-sky-500/15 text-sky-300 border border-sky-500/30"
-                        : "bg-purple-500/15 text-purple-300 border border-purple-500/30"
-                    }`}
-                  >
-                    {session.phase === "in_book"
-                      ? "In Book"
+        <div className="min-w-0 w-full space-y-2">
+          {/* Compact Status Bar above board (only shown during a round) */}
+          {session && (
+            <div className="board-frame flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${
+                    session.phase === "in_book"
+                      ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
                       : session.phase === "out_of_book"
-                      ? `Out of Book ${session.out_of_book_user_moves}/${session.out_of_book_limit}`
-                      : "Round Finished"}
-                  </span>
-                  <span className="text-xs text-slate-400 tabular-nums">
-                    <span className="text-emerald-400 font-semibold">{session.book_correct}✓</span>{" "}
-                    <span className="text-rose-400 font-semibold">{session.book_missed}✗</span>
-                  </span>
-                </>
-              ) : (
-                <span className="text-sm font-semibold text-slate-200">Opening Sparring</span>
-              )}
+                      ? "bg-sky-500/15 text-sky-300 border border-sky-500/30"
+                      : "bg-purple-500/15 text-purple-300 border border-purple-500/30"
+                  }`}
+                >
+                  {session.phase === "in_book"
+                    ? "In Book"
+                    : session.phase === "out_of_book"
+                    ? `Out of Book ${session.out_of_book_user_moves}/${session.out_of_book_limit}`
+                    : "Round Finished"}
+                </span>
+                <span className="text-xs text-slate-400 tabular-nums">
+                  <span className="text-emerald-400 font-semibold">{session.book_correct}✓</span>{" "}
+                  <span className="text-rose-400 font-semibold">{session.book_missed}✗</span>
+                </span>
+              </div>
             </div>
-          </div>
+          )}
 
           {activeReviewMove && (
             <EvalBar

@@ -317,7 +317,7 @@ export function RepertoireView({
 
   return (
     <div className={embedded ? "" : "max-w-6xl mx-auto px-2 sm:px-4 pt-2 pb-24 md:py-5"}>
-      <div className="grid grid-cols-1 md:grid-cols-[420px_minmax(0,1fr)] lg:grid-cols-[500px_minmax(0,1fr)] gap-4 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,480px)_minmax(0,1fr)] gap-3 sm:gap-4 items-start">
         {/* Left: Board + Controls */}
         <div className="min-w-0 w-full space-y-2.5">
           {/* Top bar: Color + Study Filter + Conflicts pill */}

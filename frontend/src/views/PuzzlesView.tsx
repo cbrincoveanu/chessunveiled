@@ -322,8 +322,9 @@ export function PuzzlesView() {
       )}
 
       {subTab === "puzzles" ? (
-        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,520px)_minmax(0,1fr)] gap-3 sm:gap-4 items-start">
+        <div className="grid grid-cols-1 md:grid-cols-[minmax(0,400px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,480px)_minmax(0,1fr)] gap-3 sm:gap-4 items-start">
           <div className="space-y-2 min-w-0">
+            {(attempt || result) && (
             <div className="board-frame flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 flex-wrap">
                 {attempt && (
@@ -371,6 +372,7 @@ export function PuzzlesView() {
                 </span>
               )}
             </div>
+            )}
 
             <div ref={boardSectionRef} className="relative board-frame">
               <div className={idle ? "opacity-40 grayscale" : ""}>
