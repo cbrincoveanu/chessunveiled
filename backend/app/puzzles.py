@@ -914,16 +914,30 @@ def _median_ms(items: list[dict[str, Any]]) -> float | None:
     return round(float(statistics.median(int(item["elapsed_ms"]) for item in items)), 1)
 
 
+def _iqr_ms(items: list[dict[str, Any]]) -> tuple[float | None, float | None]:
+    if len(items) < 2:
+        return None, None
+    values = [int(item["elapsed_ms"]) for item in items]
+    q1, _med, q3 = statistics.quantiles(values, n=4, method="inclusive")
+    return round(float(q1), 1), round(float(q3), 1)
+
+
 def _summarize_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
     first = [item for item in items if item["is_first_sight"]]
     repeat = [item for item in items if not item["is_first_sight"]]
+    first_q1, first_q3 = _iqr_ms(first)
+    repeat_q1, repeat_q3 = _iqr_ms(repeat)
     return {
         "first_attempts": len(first),
         "first_accuracy": _accuracy_pct(first),
         "first_median_ms": _median_ms(first),
+        "first_q1_ms": first_q1,
+        "first_q3_ms": first_q3,
         "repeat_attempts": len(repeat),
         "repeat_accuracy": _accuracy_pct(repeat),
         "repeat_median_ms": _median_ms(repeat),
+        "repeat_q1_ms": repeat_q1,
+        "repeat_q3_ms": repeat_q3,
     }
 
 

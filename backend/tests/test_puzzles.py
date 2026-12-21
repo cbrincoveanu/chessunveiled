@@ -729,6 +729,34 @@ async def test_weekly_trend_omits_empty_weeks_and_splits_by_band(make_user):
 
 
 @pytest.mark.asyncio
+async def test_weekly_trend_computes_iqr_and_keeps_long_attempts(make_user):
+    user = make_user("alice")
+    _insert_puzzle("p_iqr", rating=1700)
+    now = datetime.now(timezone.utc)
+    # Include a genuine >10 minute attempt; nothing should be dropped.
+    times_ms = [5000, 10000, 15000, 20000, 620000]
+    with db_session() as conn:
+        for elapsed in times_ms:
+            conn.execute(
+                """
+                INSERT INTO puzzle_attempts
+                    (user_id, puzzle_id, attempt_no, is_first_sight, solved,
+                     elapsed_ms, user_plies, ms_per_ply, puzzle_rating,
+                     difficulty_bucket, created_at)
+                VALUES
+                    (%s, 'p_iqr', 1, TRUE, TRUE, %s, 2, %s, 1700, 'normal', %s)
+                """,
+                (user["id"], elapsed, float(elapsed) / 2.0, now),
+            )
+    stats = speed_stats(user["id"])
+    band_slice = stats["weekly_trend"][0]["by_band"]["1600-1999"]
+    assert band_slice["first_attempts"] == 5
+    assert band_slice["first_median_ms"] == 15000.0
+    assert band_slice["first_q1_ms"] == 10000.0
+    assert band_slice["first_q3_ms"] == 20000.0
+
+
+@pytest.mark.asyncio
 async def test_interleaves_fresh_puzzle_after_three_repeats_with_backlog(make_user):
     user = make_user("alice")
     fake = FakePuzzles(rating=1500)

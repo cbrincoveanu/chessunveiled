@@ -686,9 +686,13 @@ export interface PuzzleSpeedTrendSlice {
   first_attempts: number;
   first_accuracy: number | null;
   first_median_ms: number | null;
+  first_q1_ms: number | null;
+  first_q3_ms: number | null;
   repeat_attempts: number;
   repeat_accuracy: number | null;
   repeat_median_ms: number | null;
+  repeat_q1_ms: number | null;
+  repeat_q3_ms: number | null;
 }
 
 export interface PuzzleSpeedWeeklyPoint {

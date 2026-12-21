@@ -427,151 +427,151 @@ export function PuzzlesView() {
                 </span>
               </div>
             )}
-
-            {result && (
-              <div
-                className={`board-frame p-2.5 sm:p-3 rounded-xl border space-y-2 ${
-                  result.solved
-                    ? "bg-emerald-500/10 border-emerald-500/35"
-                    : "bg-rose-500/10 border-rose-500/35"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-100">
-                  <span className="flex items-center gap-1.5">
-                    {result.solved ? (
-                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    ) : (
-                      <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                    )}
-                    {result.solved
-                      ? result.is_fast
-                        ? "Solved fast!"
-                        : "Solved!"
-                      : result.played_uci
-                      ? "Not solved"
-                      : "Solution shown"}
-                  </span>
-                  <span className="text-[11px] font-normal text-slate-300 tabular-nums">
-                    Puzzle {result.rating ?? "—"}
-                  </span>
-                </div>
-                {celebration && (
-                  <div className="flex items-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 px-2 py-1.5">
-                    <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
-                    <span className="text-[11px] font-semibold text-amber-200">
-                      {celebration}
-                    </span>
-                  </div>
-                )}
-                <SolutionReview
-                  result={result}
-                  reviewPly={reviewPly}
-                  onSelect={(ply) => {
-                    setReviewPly(ply);
-                    boardSectionRef.current?.scrollIntoView({
-                      behavior: "smooth",
-                      block: "nearest",
-                    });
-                  }}
-                />
-                <button
-                  onClick={() => void startPuzzle()}
-                  disabled={loading}
-                  className="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-60"
-                >
-                  <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-                  {loading ? "Loading…" : "Next puzzle"}
-                  <kbd className="hidden md:inline px-1.5 py-0.5 rounded bg-slate-950/20 text-[10px] font-mono">
-                    Space
-                  </kbd>
-                </button>
-              </div>
-            )}
           </div>
 
           <div className="space-y-3 min-w-0">
             {result ? (
-              <section className="p-3.5 sm:p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
-                <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 gap-2 text-center">
-                  <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                    <div className="text-[10px] uppercase text-slate-500">Your time</div>
-                    <div className="text-sm font-bold text-slate-100 tabular-nums">
-                      {formatSeconds(result.elapsed_ms)}
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                    <div className="text-[10px] uppercase text-slate-500">Target</div>
-                    <div className="text-sm font-bold text-sky-300 tabular-nums">
-                      {formatSeconds(result.target_ms)}
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                    <div className="text-[10px] uppercase text-slate-500">Puzzle rating</div>
-                    <div className="text-sm font-bold text-slate-100 tabular-nums">
-                      {result.rating ?? "—"}
-                    </div>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
-                    <div className="text-[10px] uppercase text-slate-500">
-                      Your Lichess rating
-                    </div>
-                    <div className="text-sm font-bold text-emerald-300 tabular-nums">
-                      {result.user_puzzle_rating}
-                      {result.lichess_rating_diff !== null && (
-                        <span
-                          className={`ml-1 text-[10px] font-semibold ${
-                            result.lichess_rating_diff >= 0
-                              ? "text-emerald-400"
-                              : "text-rose-400"
-                          }`}
-                        >
-                          ({result.lichess_rating_diff > 0 ? "+" : ""}
-                          {result.lichess_rating_diff})
-                        </span>
+              <>
+                <div
+                  className={`p-2.5 sm:p-3 rounded-xl border space-y-2 ${
+                    result.solved
+                      ? "bg-emerald-500/10 border-emerald-500/35"
+                      : "bg-rose-500/10 border-rose-500/35"
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-100">
+                    <span className="flex items-center gap-1.5">
+                      {result.solved ? (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                      ) : (
+                        <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
                       )}
+                      {result.solved
+                        ? result.is_fast
+                          ? "Solved fast!"
+                          : "Solved!"
+                        : result.played_uci
+                        ? "Not solved"
+                        : "Solution shown"}
+                    </span>
+                    <span className="text-[11px] font-normal text-slate-300 tabular-nums">
+                      Puzzle {result.rating ?? "—"}
+                    </span>
+                  </div>
+                  {celebration && (
+                    <div className="flex items-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 px-2 py-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span className="text-[11px] font-semibold text-amber-200">
+                        {celebration}
+                      </span>
+                    </div>
+                  )}
+                  <SolutionReview
+                    result={result}
+                    reviewPly={reviewPly}
+                    onSelect={(ply) => {
+                      setReviewPly(ply);
+                      boardSectionRef.current?.scrollIntoView({
+                        behavior: "smooth",
+                        block: "nearest",
+                      });
+                    }}
+                  />
+                  <button
+                    onClick={() => void startPuzzle()}
+                    disabled={loading}
+                    className="w-full py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+                    {loading ? "Loading…" : "Next puzzle"}
+                    <kbd className="hidden md:inline px-1.5 py-0.5 rounded bg-slate-950/20 text-[10px] font-mono">
+                      Space
+                    </kbd>
+                  </button>
+                </div>
+
+                <section className="p-3.5 sm:p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-2 gap-2 text-center">
+                    <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                      <div className="text-[10px] uppercase text-slate-500">Your time</div>
+                      <div className="text-sm font-bold text-slate-100 tabular-nums">
+                        {formatSeconds(result.elapsed_ms)}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                      <div className="text-[10px] uppercase text-slate-500">Target</div>
+                      <div className="text-sm font-bold text-sky-300 tabular-nums">
+                        {formatSeconds(result.target_ms)}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                      <div className="text-[10px] uppercase text-slate-500">Puzzle rating</div>
+                      <div className="text-sm font-bold text-slate-100 tabular-nums">
+                        {result.rating ?? "—"}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded-lg bg-slate-900/70 border border-slate-800">
+                      <div className="text-[10px] uppercase text-slate-500">
+                        Your Lichess rating
+                      </div>
+                      <div className="text-sm font-bold text-emerald-300 tabular-nums">
+                        {result.user_puzzle_rating}
+                        {result.lichess_rating_diff !== null && (
+                          <span
+                            className={`ml-1 text-[10px] font-semibold ${
+                              result.lichess_rating_diff >= 0
+                                ? "text-emerald-400"
+                                : "text-rose-400"
+                            }`}
+                          >
+                            ({result.lichess_rating_diff > 0 ? "+" : ""}
+                            {result.lichess_rating_diff})
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {result.themes.length > 0 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {result.themes.map((theme) => (
-                      <span
-                        key={theme}
-                        className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] text-slate-300"
-                      >
-                        {theme}
-                      </span>
-                    ))}
-                  </div>
-                )}
-
-                <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
-                  <span>
-                    Next review: <strong className="text-slate-200">{result.interval_days}d</strong>
-                  </span>
-                  <span>
-                    Fast streak: <strong className="text-slate-200">{result.fast_streak}</strong>
-                  </span>
-                  <span className="capitalize">
-                    Status: <strong className="text-slate-200">{result.status}</strong>
-                  </span>
-                  {result.synced_to_lichess && (
-                    <span className="text-emerald-400">Synced to Lichess</span>
+                  {result.themes.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {result.themes.map((theme) => (
+                        <span
+                          key={theme}
+                          className="px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-[10px] text-slate-300"
+                        >
+                          {theme}
+                        </span>
+                      ))}
+                    </div>
                   )}
-                </div>
 
-                {result.game_url && (
-                  <a
-                    href={result.game_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300"
-                  >
-                    View original game <ArrowRight className="w-3 h-3" />
-                  </a>
-                )}
-              </section>
+                  <div className="text-[11px] text-slate-400 flex flex-wrap gap-x-3 gap-y-1">
+                    <span>
+                      Next review: <strong className="text-slate-200">{result.interval_days}d</strong>
+                    </span>
+                    <span>
+                      Fast streak: <strong className="text-slate-200">{result.fast_streak}</strong>
+                    </span>
+                    <span className="capitalize">
+                      Status: <strong className="text-slate-200">{result.status}</strong>
+                    </span>
+                    {result.synced_to_lichess && (
+                      <span className="text-emerald-400">Synced to Lichess</span>
+                    )}
+                  </div>
+
+                  {result.game_url && (
+                    <a
+                      href={result.game_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300"
+                    >
+                      View original game <ArrowRight className="w-3 h-3" />
+                    </a>
+                  )}
+                </section>
+              </>
             ) : (
               <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-2">
                 <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
@@ -682,6 +682,7 @@ function SolutionReview({
 }
 
 const BAND_ORDER = ["<1200", "1200-1599", "1600-1999", "2000-2399", "2400+"];
+const MIN_TREND_SAMPLES = 12;
 
 function SpeedStatsPanel({
   stats,
@@ -742,7 +743,7 @@ function SpeedStatsPanel({
   }
 
   const totals = stats.totals;
-  const trendPoints = (stats.weekly_trend ?? [])
+  const allBandWeeks = (stats.weekly_trend ?? [])
     .map((week: PuzzleSpeedWeeklyPoint) => {
       const slice: PuzzleSpeedTrendSlice | undefined =
         activeBand === "all" ? week.overall : week.by_band[activeBand];
@@ -755,6 +756,12 @@ function SpeedStatsPanel({
       (item): item is { week_start: string; label: string } & PuzzleSpeedTrendSlice =>
         item !== null
     );
+  const trendPoints = allBandWeeks.filter(
+    (week) =>
+      week.first_attempts >= MIN_TREND_SAMPLES ||
+      week.repeat_attempts >= MIN_TREND_SAMPLES
+  );
+  const hiddenWeekCount = allBandWeeks.length - trendPoints.length;
 
   return (
     <div className="space-y-3">
@@ -827,8 +834,8 @@ function SpeedStatsPanel({
             <h3 className="text-sm font-semibold text-slate-100">Weekly trend</h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {activeBand === "all"
-                ? "All rating bands combined (inactive weeks omitted)."
-                : `Comparing ${activeBand} puzzles week by week (inactive weeks omitted).`}
+                ? `All rating bands combined · median & IQR (weeks with n ≥ ${MIN_TREND_SAMPLES}).`
+                : `Comparing ${activeBand} puzzles week by week · median & IQR (n ≥ ${MIN_TREND_SAMPLES}).`}
             </p>
           </div>
           <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
@@ -881,7 +888,12 @@ function SpeedStatsPanel({
             </button>
           </div>
         )}
-        <WeeklyTrendChart points={trendPoints} mode={trendMode} bandLabel={activeBand} />
+        <WeeklyTrendChart
+          points={trendPoints}
+          hiddenWeekCount={hiddenWeekCount}
+          mode={trendMode}
+          bandLabel={activeBand}
+        />
       </section>
 
       <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
@@ -960,15 +972,23 @@ function SpeedStatsPanel({
 
 function WeeklyTrendChart({
   points,
+  hiddenWeekCount,
   mode,
   bandLabel,
 }: {
   points: Array<{ week_start: string; label: string } & PuzzleSpeedTrendSlice>;
+  hiddenWeekCount: number;
   mode: "speed" | "accuracy";
   bandLabel: string;
 }) {
   if (points.length === 0) {
-    return <p className="text-xs text-slate-500">No attempts in this rating band yet.</p>;
+    return (
+      <p className="text-xs text-slate-500">
+        {hiddenWeekCount > 0
+          ? `No week has at least ${MIN_TREND_SAMPLES} attempts in this band yet (${hiddenWeekCount} smaller week${hiddenWeekCount === 1 ? "" : "s"} hidden).`
+          : "No attempts in this rating band yet."}
+      </p>
+    );
   }
 
   const width = Math.max(640, points.length * 64);
@@ -980,24 +1000,45 @@ function WeeklyTrendChart({
   const innerW = width - padLeft - padRight;
   const innerH = height - padTop - padBottom;
 
-  const firstValues = points.map((p) =>
-    mode === "speed"
+  const firstValues = points.map((p) => {
+    if (p.first_attempts < MIN_TREND_SAMPLES) return null;
+    return mode === "speed"
       ? p.first_median_ms !== null
         ? p.first_median_ms / 1000
         : null
-      : p.first_accuracy
-  );
-  const repeatValues = points.map((p) =>
-    mode === "speed"
+      : p.first_accuracy;
+  });
+  const repeatValues = points.map((p) => {
+    if (p.repeat_attempts < MIN_TREND_SAMPLES) return null;
+    return mode === "speed"
       ? p.repeat_median_ms !== null
         ? p.repeat_median_ms / 1000
         : null
-      : p.repeat_accuracy
+      : p.repeat_accuracy;
+  });
+  const firstIqrs = points.map((p) =>
+    mode === "speed" &&
+    p.first_attempts >= MIN_TREND_SAMPLES &&
+    p.first_q1_ms !== null &&
+    p.first_q3_ms !== null
+      ? ([p.first_q1_ms / 1000, p.first_q3_ms / 1000] as const)
+      : null
+  );
+  const repeatIqrs = points.map((p) =>
+    mode === "speed" &&
+    p.repeat_attempts >= MIN_TREND_SAMPLES &&
+    p.repeat_q1_ms !== null &&
+    p.repeat_q3_ms !== null
+      ? ([p.repeat_q1_ms / 1000, p.repeat_q3_ms / 1000] as const)
+      : null
   );
 
-  const numeric = [...firstValues, ...repeatValues].filter(
-    (v): v is number => v !== null && Number.isFinite(v)
-  );
+  const numeric = [
+    ...firstValues,
+    ...repeatValues,
+    ...firstIqrs.map((r) => (r ? r[1] : null)),
+    ...repeatIqrs.map((r) => (r ? r[1] : null)),
+  ].filter((v): v is number => v !== null && Number.isFinite(v));
   const maxY =
     mode === "accuracy" ? 100 : Math.max(10, Math.ceil((Math.max(1, ...numeric) * 1.15) / 5) * 5);
 
@@ -1026,7 +1067,7 @@ function WeeklyTrendChart({
           role="img"
           aria-label={
             mode === "speed"
-              ? `Weekly median solve time for ${scope}`
+              ? `Weekly median solve time and IQR for ${scope}`
               : `Weekly accuracy for ${scope}`
           }
         >
@@ -1054,6 +1095,33 @@ function WeeklyTrendChart({
             );
           })}
 
+          {points.map((point, idx) => {
+            const x = xFor(idx);
+            const fi = firstIqrs[idx];
+            const ri = repeatIqrs[idx];
+            const both = Boolean(fi && ri);
+            const fx = both ? x - 3 : x;
+            const rx = both ? x + 3 : x;
+            return (
+              <g key={`iqr-${point.week_start}`}>
+                {fi && (
+                  <g stroke="#38bdf8" strokeOpacity="0.45" strokeWidth="2">
+                    <line x1={fx} x2={fx} y1={yFor(fi[0])} y2={yFor(fi[1])} />
+                    <line x1={fx - 3} x2={fx + 3} y1={yFor(fi[0])} y2={yFor(fi[0])} />
+                    <line x1={fx - 3} x2={fx + 3} y1={yFor(fi[1])} y2={yFor(fi[1])} />
+                  </g>
+                )}
+                {ri && (
+                  <g stroke="#10b981" strokeOpacity="0.45" strokeWidth="2">
+                    <line x1={rx} x2={rx} y1={yFor(ri[0])} y2={yFor(ri[1])} />
+                    <line x1={rx - 3} x2={rx + 3} y1={yFor(ri[0])} y2={yFor(ri[0])} />
+                    <line x1={rx - 3} x2={rx + 3} y1={yFor(ri[1])} y2={yFor(ri[1])} />
+                  </g>
+                )}
+              </g>
+            );
+          })}
+
           {repeatValues.filter((v) => v !== null).length >= 2 && (
             <polyline
               fill="none"
@@ -1076,23 +1144,30 @@ function WeeklyTrendChart({
             const x = xFor(idx);
             const fv = firstValues[idx];
             const rv = repeatValues[idx];
+            const fi = firstIqrs[idx];
+            const ri = repeatIqrs[idx];
+            const bothIqr = Boolean(fi && ri);
             return (
               <g key={point.week_start}>
                 {fv !== null && (
-                  <circle cx={x} cy={yFor(fv)} r="4" className="fill-sky-400">
+                  <circle cx={bothIqr ? x - 3 : x} cy={yFor(fv)} r="4" className="fill-sky-400">
                     <title>
                       {`Week of ${point.label} · ${scope} first sight: ${
-                        mode === "speed" ? `${fv.toFixed(1)}s` : `${fv.toFixed(1)}%`
-                      } (${point.first_attempts} tries)`}
+                        mode === "speed" ? `med ${fv.toFixed(1)}s` : `${fv.toFixed(1)}%`
+                      }${
+                        fi ? ` · IQR ${fi[0].toFixed(1)}–${fi[1].toFixed(1)}s` : ""
+                      } (n=${point.first_attempts})`}
                     </title>
                   </circle>
                 )}
                 {rv !== null && (
-                  <circle cx={x} cy={yFor(rv)} r="3.5" className="fill-emerald-400">
+                  <circle cx={bothIqr ? x + 3 : x} cy={yFor(rv)} r="3.5" className="fill-emerald-400">
                     <title>
                       {`Week of ${point.label} · ${scope} repeats: ${
-                        mode === "speed" ? `${rv.toFixed(1)}s` : `${rv.toFixed(1)}%`
-                      } (${point.repeat_attempts} tries)`}
+                        mode === "speed" ? `med ${rv.toFixed(1)}s` : `${rv.toFixed(1)}%`
+                      }${
+                        ri ? ` · IQR ${ri[0].toFixed(1)}–${ri[1].toFixed(1)}s` : ""
+                      } (n=${point.repeat_attempts})`}
                     </title>
                   </circle>
                 )}
@@ -1110,7 +1185,7 @@ function WeeklyTrendChart({
         </svg>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
             <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
             First sight
@@ -1119,10 +1194,17 @@ function WeeklyTrendChart({
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
             Repeats
           </span>
+          {mode === "speed" && (
+            <span className="text-slate-500">Bars show IQR (25th–75th percentile)</span>
+          )}
         </div>
-        {points.length < 2 && (
-          <span className="text-slate-500">Trend lines appear after 2 active weeks.</span>
-        )}
+        <span className="text-slate-500">
+          {hiddenWeekCount > 0
+            ? `${hiddenWeekCount} week${hiddenWeekCount === 1 ? "" : "s"} with n < ${MIN_TREND_SAMPLES} hidden.`
+            : points.length < 2
+            ? "Trend lines appear after 2 qualifying weeks."
+            : null}
+        </span>
       </div>
     </div>
   );
