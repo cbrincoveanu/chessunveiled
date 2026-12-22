@@ -689,7 +689,21 @@ function SolutionReview({
 }
 
 const BAND_ORDER = ["<1200", "1200-1599", "1600-1999", "2000-2399", "2400+"];
-const MIN_TREND_SAMPLES = 12;
+const MIN_TREND_SAMPLES = 8;
+
+function formatRelativeTime(iso: string): string {
+  const then = Date.parse(iso);
+  if (!Number.isFinite(then)) return "";
+  const seconds = Math.max(0, Math.round((Date.now() - then) / 1000));
+  if (seconds < 60) return "just now";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes}m ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.round(hours / 24);
+  if (days < 30) return `${days}d ago`;
+  return new Date(then).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+}
 
 function msToPerMin(ms: number | null): number | null {
   if (ms === null || ms <= 0) return null;
@@ -1011,6 +1025,138 @@ function SpeedStatsPanel({
             </tbody>
           </table>
         </div>
+      </section>
+
+      <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-slate-100">Recent puzzle tries</h3>
+          <p className="text-[11px] text-slate-500 mt-0.5">
+            Your last {stats.recent_attempts.length} attempts with timing, result, and current review status.
+          </p>
+        </div>
+        {stats.recent_attempts.length === 0 ? (
+          <p className="text-xs text-slate-500">No puzzle attempts yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs min-w-[620px]">
+              <thead>
+                <tr className="text-left text-[10px] uppercase tracking-wide text-slate-500 border-b border-slate-800">
+                  <th className="py-2">When</th>
+                  <th className="py-2">Try</th>
+                  <th className="py-2 text-right">Rating</th>
+                  <th className="py-2 text-right">Time</th>
+                  <th className="py-2">Result</th>
+                  <th className="py-2">Status</th>
+                  <th className="py-2 text-right">Game</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-800/70">
+                {stats.recent_attempts.map((item) => (
+                  <tr key={item.id} className="text-slate-300">
+                    <td
+                      className="py-2 text-slate-400 whitespace-nowrap"
+                      title={new Date(item.created_at).toLocaleString()}
+                    >
+                      {formatRelativeTime(item.created_at)}
+                    </td>
+                    <td className="py-2 whitespace-nowrap">
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          item.is_first_sight
+                            ? "bg-sky-500/15 text-sky-300"
+                            : "bg-slate-800 text-slate-300"
+                        }`}
+                      >
+                        {item.is_first_sight ? "First" : `Repeat #${item.attempt_no}`}
+                      </span>
+                    </td>
+                    <td className="py-2 text-right font-mono tabular-nums whitespace-nowrap">
+                      {item.puzzle_rating ?? "—"}
+                      {item.lichess_rating_diff !== null && (
+                        <span
+                          className={`ml-1 text-[10px] font-semibold ${
+                            item.lichess_rating_diff >= 0
+                              ? "text-emerald-400"
+                              : "text-rose-400"
+                          }`}
+                        >
+                          ({item.lichess_rating_diff > 0 ? "+" : ""}
+                          {item.lichess_rating_diff})
+                        </span>
+                      )}
+                    </td>
+                    <td
+                      className="py-2 text-right tabular-nums whitespace-nowrap"
+                      title={`Baseline fast target: ≤ ${formatSeconds(item.baseline_fast_ms)}`}
+                    >
+                      {formatSeconds(item.elapsed_ms)}
+                    </td>
+                    <td className="py-2 whitespace-nowrap">
+                      {item.solved ? (
+                        <span
+                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                            item.is_fast
+                              ? "bg-emerald-500/15 text-emerald-300"
+                              : "bg-sky-500/15 text-sky-300"
+                          }`}
+                        >
+                          <CheckCircle2 className="w-3 h-3" />
+                          {item.is_fast ? "Fast" : "Solved"}
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-500/15 text-rose-300">
+                          <XCircle className="w-3 h-3" />
+                          {item.impulsive_fail ? "Missed · impulsive" : "Missed"}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2 whitespace-nowrap">
+                      {item.status && item.is_latest_for_puzzle ? (
+                        item.status === "mastered" ? (
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                            <Sparkles className="w-3 h-3" />
+                            Mastered · {item.interval_days}d
+                          </span>
+                        ) : item.status === "confirming" ? (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                            Confirming · {item.interval_days}d
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-slate-800 text-slate-300 border border-slate-700">
+                            Learning · {item.interval_days}d
+                          </span>
+                        )
+                      ) : item.status ? (
+                        <span className="text-[11px] text-slate-500">
+                          now {item.status}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-slate-500">—</span>
+                      )}
+                    </td>
+                    <td className="py-2 text-right whitespace-nowrap">
+                      {item.game_url ? (
+                        <a
+                          href={item.game_url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300"
+                          title={`View original Lichess game for puzzle ${item.puzzle_id}`}
+                        >
+                          Open <ArrowRight className="w-3 h-3" />
+                        </a>
+                      ) : (
+                        <span className="text-[11px] text-slate-500 font-mono">
+                          {item.puzzle_id}
+                        </span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
     </div>
   );

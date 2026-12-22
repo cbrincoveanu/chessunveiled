@@ -945,6 +945,43 @@ async def test_non_checkmate_check_is_still_rejected_in_mate_in_one(make_user):
     assert result["expected_uci"] == "e3e8"
 
 
+@pytest.mark.asyncio
+async def test_speed_stats_includes_recent_attempts_isolated_per_user(make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    fake = FakePuzzles()
+    _insert_puzzle("r1", rating=1600)
+    _insert_puzzle("r2", rating=1900)
+
+    s1 = await start_attempt(alice["id"], fake, difficulty_bucket="normal")
+    p1 = s1["puzzle_id"]
+    await submit_attempt_move(alice["id"], fake, p1, s1["attempt_token"], "e2e4")
+    await submit_attempt_move(alice["id"], fake, p1, s1["attempt_token"], "g1f3")
+
+    _set_due(alice["id"], p1, -1)
+    s2 = await start_attempt(alice["id"], fake, difficulty_bucket="normal")
+    assert s2["puzzle_id"] == p1
+    await submit_attempt_move(alice["id"], fake, p1, s2["attempt_token"], "e2e3")
+
+    alice_recent = speed_stats(alice["id"])["recent_attempts"]
+    assert len(alice_recent) == 2
+    # Most recent attempt comes first and reflects current SRS status.
+    assert alice_recent[0]["puzzle_id"] == p1
+    assert alice_recent[0]["attempt_no"] == 2
+    assert alice_recent[0]["solved"] is False
+    assert alice_recent[0]["is_latest_for_puzzle"] is True
+    assert alice_recent[0]["status"] == "learning"
+    assert alice_recent[0]["interval_days"] == 2
+    assert alice_recent[0]["game_url"] == "https://lichess.org/game1"
+    # Earlier attempt on the same puzzle is marked non-latest.
+    assert alice_recent[1]["attempt_no"] == 1
+    assert alice_recent[1]["solved"] is True
+    assert alice_recent[1]["is_latest_for_puzzle"] is False
+
+    # Other users must never see Alice's attempts.
+    assert speed_stats(bob["id"])["recent_attempts"] == []
+
+
 
 
 

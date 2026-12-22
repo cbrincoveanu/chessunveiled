@@ -1000,6 +1000,25 @@ def speed_stats(user_id: str) -> dict[str, Any]:
             """,
             (user_id,),
         ).fetchone()
+        recent_rows = conn.execute(
+            """
+            SELECT a.id, a.puzzle_id, a.attempt_no, a.is_first_sight, a.solved,
+                   a.elapsed_ms, a.user_plies, a.impulsive_fail,
+                   a.puzzle_rating, a.lichess_rating_diff, a.created_at,
+                   s.status AS srs_status, s.interval_days AS srs_interval_days,
+                   s.attempts AS srs_attempts,
+                   p.game_url
+            FROM puzzle_attempts a
+            LEFT JOIN puzzle_srs s
+                   ON s.user_id = a.user_id AND s.puzzle_id = a.puzzle_id
+            LEFT JOIN puzzles p
+                   ON p.puzzle_id = a.puzzle_id
+            WHERE a.user_id = %s
+            ORDER BY a.created_at DESC, a.id DESC
+            LIMIT 25
+            """,
+            (user_id,),
+        ).fetchall()
     rows_28 = [row for row in rows if row["created_at"] >= since_28]
     buckets: dict[str, dict[str, list[dict[str, Any]]]] = {}
     for row in rows_28:
@@ -1081,11 +1100,45 @@ def speed_stats(user_id: str) -> dict[str, Any]:
             }
         )
 
+    recent_attempts = [
+        {
+            "id": int(row["id"]),
+            "puzzle_id": row["puzzle_id"],
+            "created_at": row["created_at"],
+            "attempt_no": int(row["attempt_no"]),
+            "is_first_sight": bool(row["is_first_sight"]),
+            "solved": bool(row["solved"]),
+            "is_fast": bool(
+                row["solved"]
+                and int(row["elapsed_ms"])
+                <= _fast_threshold_for_plies(int(row["user_plies"]))
+            ),
+            "impulsive_fail": bool(row["impulsive_fail"]),
+            "elapsed_ms": int(row["elapsed_ms"]),
+            "baseline_fast_ms": _fast_threshold_for_plies(int(row["user_plies"])),
+            "puzzle_rating": row["puzzle_rating"],
+            "lichess_rating_diff": row["lichess_rating_diff"],
+            "status": row["srs_status"],
+            "interval_days": (
+                int(row["srs_interval_days"])
+                if row["srs_interval_days"] is not None
+                else None
+            ),
+            "is_latest_for_puzzle": bool(
+                row["srs_attempts"] is not None
+                and int(row["attempt_no"]) == int(row["srs_attempts"])
+            ),
+            "game_url": row["game_url"],
+        }
+        for row in recent_rows
+    ]
+
     result = {
         "generated_at": now,
         "period_days": 14,
         "bands": bands,
         "weekly_trend": weekly_trend,
+        "recent_attempts": recent_attempts,
         "deltas": {
             "accuracy_pct": (
                 round(last_acc - prev_acc, 1)

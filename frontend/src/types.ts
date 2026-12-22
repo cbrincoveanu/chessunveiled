@@ -705,11 +705,31 @@ export interface PuzzleSpeedWeeklyPoint {
   by_band: Record<string, PuzzleSpeedTrendSlice>;
 }
 
+export interface PuzzleRecentAttempt {
+  id: number;
+  puzzle_id: string;
+  created_at: string;
+  attempt_no: number;
+  is_first_sight: boolean;
+  solved: boolean;
+  is_fast: boolean;
+  impulsive_fail: boolean;
+  elapsed_ms: number;
+  baseline_fast_ms: number;
+  puzzle_rating: number | null;
+  lichess_rating_diff: number | null;
+  status: string | null;
+  interval_days: number | null;
+  is_latest_for_puzzle: boolean;
+  game_url: string | null;
+}
+
 export interface PuzzleSpeedStats {
   generated_at: string;
   period_days: number;
   bands: PuzzleSpeedBand[];
   weekly_trend: PuzzleSpeedWeeklyPoint[];
+  recent_attempts: PuzzleRecentAttempt[];
   deltas: {
     accuracy_pct: number | null;
     avg_ms: number | null;
