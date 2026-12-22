@@ -112,7 +112,7 @@ def _set_due(user_id: str, puzzle_id: str, delta_days: int):
 
 
 @pytest.mark.asyncio
-async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_user):
+async def test_woodpecker_fast_streak_confirmation_and_graduation(make_user):
     user = make_user("alice")
     fake = FakePuzzles()
     _insert_puzzle()
@@ -136,7 +136,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
     assert solved["synced_to_lichess"] is True
     assert solved["lichess_rating_diff"] == 7
     assert solved["user_puzzle_rating"] == 1507
-    assert solved["interval_days"] == 1
+    assert solved["interval_days"] == 4
     assert solved["fast_streak"] == 1
     assert fake.reported[0]["results"][0]["rated"] is True
 
@@ -163,7 +163,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
         user["id"], fake, "p1", second["attempt_token"], "g1f3"
     )
     assert second_done["status"] == "confirming"
-    assert second_done["interval_days"] == 3
+    assert second_done["interval_days"] == 12
     assert second_done["fast_streak"] == 2
     assert second_done["user_puzzle_rating"] == 1507
     assert len(fake.reported) == 1  # only first-sight attempts are synced
@@ -177,7 +177,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
         user["id"], fake, "p1", third["attempt_token"], "g1f3"
     )
     assert third_done["status"] == "mastered"
-    assert third_done["interval_days"] == 45
+    assert third_done["interval_days"] == 35
     assert len(fake.reported) == 1
 
     # Mastered puzzles keep expanding their interval on fast reviews.
@@ -190,7 +190,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
         user["id"], fake, "p1", fourth["attempt_token"], "g1f3"
     )
     assert fourth_done["status"] == "mastered"
-    assert fourth_done["interval_days"] == 90
+    assert fourth_done["interval_days"] == 70
     assert fourth_done["fast_streak"] == 4
 
     _set_due(user["id"], "p1", -1)
@@ -202,7 +202,7 @@ async def test_woodpecker_fast_streak_confirmation_and_45_day_graduation(make_us
         user["id"], fake, "p1", fifth["attempt_token"], "g1f3"
     )
     assert fifth_done["status"] == "mastered"
-    assert fifth_done["interval_days"] == 180
+    assert fifth_done["interval_days"] == 140
     assert len(fake.reported) == 1
     assert load_settings(user["id"])["puzzle_rating"] == 1507
 
@@ -217,6 +217,7 @@ async def test_wrong_puzzle_reveals_metadata_and_flags_impulsive_fail(make_user)
         user["id"], fake, "p2", started["attempt_token"], "e2e3"
     )
     assert result["solved"] is False
+    assert result["interval_days"] == 2
     assert result["expected_uci"] == "e2e4"
     assert result["rating"] == 1500
     assert result["themes"] == ["opening", "fork"]

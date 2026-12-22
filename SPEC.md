@@ -155,12 +155,12 @@ every read, mutation, and poll.
   Lichess puzzle rules even when it differs from the official solution move.
 - The client shows the opponent’s last move before enabling the board and starts
   the timer only after that animation, so scrolling cannot consume puzzle time.
-- A correct fast solve increments `fast_streak`. Two consecutive fast solves move
-  the puzzle to a three-day confirmation interval. A fast correct confirmation
-  graduates it to a 45-day interval; every subsequent fast review doubles the
-  mastered interval (45 → 90 → 180 → …), capped at 3650 days. Slow correct
-  answers return to learning in one day and reset the fast streak; failures return
-  the next day.
+- A correct fast solve increments `fast_streak` and schedules a 4-day retry.
+  Two consecutive fast solves move the puzzle to a 12-day confirmation
+  interval. A fast correct confirmation graduates it to a 35-day interval;
+  every subsequent fast review doubles the mastered interval (35 → 70 → 140 →
+  …), capped at 3650 days. Slow correct answers and failures reset the fast
+  streak and return to learning in 2 days.
 - Recipes are “rolling”: repeated cycles retain best/last time and recompute the
   adaptive target.
 - First-sight attempts are reported to Lichess with the user’s own token, and the

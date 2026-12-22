@@ -74,11 +74,12 @@ no lint/formatter configuration.
   user's rating by more than 750 points. Mixed samples all five weighted levels,
   including an occasional much-easier confidence puzzle. On a 429 or empty fetch,
   fall back only inside the safe widened band for the same angle before failing.
-- **Puzzle SRS:** mastered puzzles keep expanding on fast reviews (interval
-  doubling from 45 days, capped at 3650). Slow or missed reviews return to
-  learning at 1 day. First-sight Lichess rating diffs update the local
-  `puzzle_rating` used for cache banding, and results include the updated
-  absolute `user_puzzle_rating`.
+- **Puzzle SRS:** a first fast solve retries in 4 days, a second schedules a
+  12-day confirmation, and mastered puzzles graduate at 35 days and keep
+  expanding on fast reviews (interval doubling, capped at 3650). Slow or missed
+  reviews return to learning at 2 days. First-sight Lichess rating diffs update
+  the local `puzzle_rating` used for cache banding, and results include the
+  updated absolute `user_puzzle_rating`.
 - **UI shape:** Tactics is the default tab. Openings contains Sparring, Overview,
   and Stats & Mastery; Analysis handles game checks. Keep `Overview` inside
   `TrainView` rather than restoring a top-level Repertoire tab.

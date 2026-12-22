@@ -269,7 +269,7 @@ export function PuzzlesView() {
       return "Added to your review queue.";
     }
     if (result.is_fast && result.fast_streak === 2) {
-      return "Two fast solves — next review in 3 days.";
+      return `Two fast solves — next review in ${result.interval_days} days.`;
     }
     if (result.is_fast) {
       return "Fast solve — streak alive.";
@@ -586,11 +586,11 @@ export function PuzzlesView() {
                   How graduation works
                 </div>
                 <ol className="text-xs text-slate-400 space-y-1.5 list-decimal list-inside">
-                  <li>Solve within the hidden target time to build a fast streak.</li>
-                  <li>Two fast solves schedule a 3-day confirmation check.</li>
-                  <li>A fast confirmation graduates the puzzle to 45 days.</li>
+                  <li>Solve fast once to schedule a 4-day retry.</li>
+                  <li>Two fast solves schedule a 12-day confirmation check.</li>
+                  <li>A fast confirmation graduates the puzzle to 35 days.</li>
                   <li>Every fast review after that doubles the interval.</li>
-                  <li>Slow or missed attempts reset the streak to tomorrow.</li>
+                  <li>Slow or missed attempts reset the streak to 2 days.</li>
                 </ol>
                 <p className="text-[11px] text-slate-500 pt-1">
                   Puzzles are blended around your Lichess rating — mostly brisk pattern drills,

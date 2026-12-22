@@ -23,6 +23,10 @@ from app.lichess import LichessClient, LichessRateLimitError
 DEFAULT_BASE_MS = 8000
 DEFAULT_PER_PLY_MS = 3000
 FAST_MULTIPLIER = 1.25
+RETRY_INTERVAL_DAYS = 2
+FIRST_FAST_INTERVAL_DAYS = 4
+CONFIRM_INTERVAL_DAYS = 12
+MASTERED_INTERVAL_DAYS = 35
 MAX_INTERVAL_DAYS = 3650
 INTERLEAVE_REPEAT_RUN = 3
 INTERLEAVE_MIN_DUE = 5
@@ -654,28 +658,31 @@ async def _finish_attempt(
         )
         fast_streak = int(row["fast_streak"] or 0)
         status = str(row["status"] or "learning")
-        interval_days = 1
+        interval_days = RETRY_INTERVAL_DAYS
         if solved and fast:
             fast_streak += 1
             if status == "mastered":
-                current_interval = max(45, int(row["interval_days"] or 45))
+                current_interval = max(
+                    MASTERED_INTERVAL_DAYS,
+                    int(row["interval_days"] or MASTERED_INTERVAL_DAYS),
+                )
                 interval_days = min(MAX_INTERVAL_DAYS, current_interval * 2)
             elif status == "confirming":
                 status = "mastered"
-                interval_days = 45
+                interval_days = MASTERED_INTERVAL_DAYS
             elif fast_streak >= 2:
                 status = "confirming"
-                interval_days = 3
+                interval_days = CONFIRM_INTERVAL_DAYS
             else:
                 status = "learning"
-                interval_days = 1
+                interval_days = FIRST_FAST_INTERVAL_DAYS
         elif solved:
             status = "learning"
-            interval_days = 1
+            interval_days = RETRY_INTERVAL_DAYS
             fast_streak = 0
         else:
             status = "learning"
-            interval_days = 1
+            interval_days = RETRY_INTERVAL_DAYS
             fast_streak = 0
 
         baseline = int(row["baseline_ms"])
