@@ -836,5 +836,114 @@ async def test_interleave_falls_back_to_due_puzzle_on_rate_limit(
     assert started["first_sight"] is False
 
 
+@pytest.mark.asyncio
+async def test_alternate_checkmate_in_one_is_accepted(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    mate_fen = "6k1/5ppp/8/8/8/4Q3/R1B5/6K1 w - -"
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO puzzles
+                (puzzle_id, pre_fen, trigger_uci, start_fen, user_color,
+                 solution_json, rating, plays, themes_json, angle,
+                 difficulty_bucket, game_id, game_url)
+            VALUES ('mate1', %s, NULL, %s, 'white', %s, 1500, 100, %s, 'mix',
+                    'normal', 'game1', 'https://lichess.org/game1')
+            """,
+            (
+                mate_fen,
+                mate_fen,
+                __import__("json").dumps(["e3e8"]),
+                __import__("json").dumps(["mateIn1"]),
+            ),
+        )
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    # Ra8# is not the official move (Qe8#), yet it delivers checkmate in one.
+    result = await submit_attempt_move(
+        user["id"], fake, "mate1", started["attempt_token"], "a2a8"
+    )
+    assert result["solved"] is True
+    assert result["alternate_mate"] is True
+    assert result["played_uci"] == "a2a8"
+    assert result["expected_uci"] == "e3e8"
+    assert result["solution_uci"] == ["e3e8"]
+    assert fake.reported[-1]["results"][0] == {
+        "id": "mate1",
+        "win": True,
+        "rated": True,
+    }
+
+
+@pytest.mark.asyncio
+async def test_alternate_checkmate_accepted_on_final_move_of_multimove_puzzle(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    start_fen = "6k1/p4ppp/8/8/8/4Q3/1R6/5rK1 w - -"
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO puzzles
+                (puzzle_id, pre_fen, trigger_uci, start_fen, user_color,
+                 solution_json, rating, plays, themes_json, angle,
+                 difficulty_bucket, game_id, game_url)
+            VALUES ('mate2', %s, NULL, %s, 'white', %s, 1500, 100, %s, 'mix',
+                    'normal', 'game1', 'https://lichess.org/game1')
+            """,
+            (
+                start_fen,
+                start_fen,
+                __import__("json").dumps(["g1f1", "a7a6", "e3e8"]),
+                __import__("json").dumps(["mateIn2"]),
+            ),
+        )
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    first_leg = await submit_attempt_move(
+        user["id"], fake, "mate2", started["attempt_token"], "g1f1"
+    )
+    assert first_leg["solved"] is None
+    result = await submit_attempt_move(
+        user["id"], fake, "mate2", started["attempt_token"], "b2b8"
+    )
+    assert result["solved"] is True
+    assert result["alternate_mate"] is True
+    assert result["played_uci"] == "b2b8"
+    assert result["expected_uci"] == "e3e8"
+    assert fake.reported[-1]["results"][0]["win"] is True
+
+
+@pytest.mark.asyncio
+async def test_non_checkmate_check_is_still_rejected_in_mate_in_one(make_user):
+    user = make_user("alice")
+    fake = FakePuzzles()
+    mate_fen = "6k1/5ppp/8/8/8/4Q3/R1B5/6K1 w - -"
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO puzzles
+                (puzzle_id, pre_fen, trigger_uci, start_fen, user_color,
+                 solution_json, rating, plays, themes_json, angle,
+                 difficulty_bucket, game_id, game_url)
+            VALUES ('matecheck', %s, NULL, %s, 'white', %s, 1500, 100, %s, 'mix',
+                    'normal', 'game1', 'https://lichess.org/game1')
+            """,
+            (
+                mate_fen,
+                mate_fen,
+                __import__("json").dumps(["e3e8"]),
+                __import__("json").dumps(["mateIn1"]),
+            ),
+        )
+    started = await start_attempt(user["id"], fake, difficulty_bucket="normal")
+    # Bxh7+ gives check, not checkmate, so it must remain wrong.
+    result = await submit_attempt_move(
+        user["id"], fake, "matecheck", started["attempt_token"], "c2h7"
+    )
+    assert result["solved"] is False
+    assert "alternate_mate" not in result
+    assert result["expected_uci"] == "e3e8"
+
+
+
 
 

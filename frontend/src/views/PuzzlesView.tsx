@@ -460,6 +460,11 @@ export function PuzzlesView() {
                       Puzzle {result.rating ?? "—"}
                     </span>
                   </div>
+                  {result.alternate_mate && (
+                    <p className="text-[11px] text-emerald-200/80">
+                      Alternate checkmate accepted. Official line below.
+                    </p>
+                  )}
                   {celebration && (
                     <div className="flex items-center gap-1.5 rounded-lg bg-amber-500/15 border border-amber-500/30 px-2 py-1.5">
                       <Sparkles className="w-3.5 h-3.5 text-amber-300 shrink-0" />

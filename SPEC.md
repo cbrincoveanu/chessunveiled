@@ -151,6 +151,8 @@ every read, mutation, and poll.
 - Default target: `8000 + 3000 * user_plies` milliseconds; fast threshold is
   125% of target.
 - Timer, rating, themes, and solution are hidden until the attempt is revealed.
+- Any legal move that delivers immediate checkmate counts as solved, matching
+  Lichess puzzle rules even when it differs from the official solution move.
 - The client shows the opponent’s last move before enabling the board and starts
   the timer only after that animation, so scrolling cannot consume puzzle time.
 - A correct fast solve increments `fast_streak`. Two consecutive fast solves move

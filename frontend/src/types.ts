@@ -666,6 +666,7 @@ export interface PuzzleResult {
   user_color: Color;
   played_uci?: string;
   expected_uci?: string;
+  alternate_mate?: boolean;
   final_fen?: string;
 }
 

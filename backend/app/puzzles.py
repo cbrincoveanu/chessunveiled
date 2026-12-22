@@ -827,13 +827,22 @@ async def submit_attempt_move(
         raise ValueError("The puzzle is not waiting for your move.")
     expected = solution[attempt["index"]]
     if move_uci != expected:
-        _apply_move(board, move_uci)
+        move = _apply_move(board, move_uci)
         elapsed_ms = _elapsed_ms(attempt)
+        # Match Lichess puzzle rules: any legal move delivering immediate
+        # checkmate solves the puzzle, even if it differs from the main line.
+        is_alt_mate = move is not None and board.is_checkmate()
         result = await _finish_attempt(
-            user_id, lichess, attempt, solved=False, elapsed_ms=max(1, elapsed_ms)
+            user_id,
+            lichess,
+            attempt,
+            solved=is_alt_mate,
+            elapsed_ms=max(1, elapsed_ms),
         )
         result["played_uci"] = move_uci
         result["expected_uci"] = expected
+        if is_alt_mate:
+            result["alternate_mate"] = True
         result["final_fen"] = normalize_fen(board)
         return result
 
