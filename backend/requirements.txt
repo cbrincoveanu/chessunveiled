@@ -1,4 +1,4 @@
-fastapi>=0.166.0,<1.0
+fastapi>=0.170.1,<1.0
 uvicorn[standard]>=0.56.0,<1.0
 python-chess>=1.999,<2.0
 httpx>=0.29.0,<1.0
