@@ -1273,54 +1273,36 @@ function MultiBandLineChart({
   const yFor = (val: number) =>
     padTop + innerH - (Math.max(0, Math.min(maxY, val)) / maxY) * innerH;
 
-  // Fan out dots that would otherwise overlap at the same x-position so no
-  // series can hide another (e.g. two bands both near 89% in the same week).
-  const xOffsets: number[][] = series.map(() => new Array(xLabels.length).fill(0));
-  for (let idx = 0; idx < xLabels.length; idx += 1) {
-    const placed: Array<{ sIdx: number; y: number }> = [];
-    series.forEach((s, sIdx) => {
-      const val = s.points[idx]?.value;
-      if (val !== null && val !== undefined) {
-        placed.push({ sIdx, y: yFor(val) });
-      }
-    });
-    placed.sort((a, b) => a.y - b.y);
-    const clusters: Array<Array<{ sIdx: number; y: number }>> = [];
-    for (const item of placed) {
-      const prev = clusters[clusters.length - 1];
-      if (prev && item.y - prev[prev.length - 1].y < 8.5) {
-        prev.push(item);
-      } else {
-        clusters.push([item]);
-      }
-    }
-    for (const cluster of clusters) {
-      if (cluster.length <= 1) continue;
-      cluster.forEach((item, pos) => {
-        xOffsets[item.sIdx][idx] = (pos - (cluster.length - 1) / 2) * 9;
-      });
-    }
-  }
-
   const gridTicks = [0, maxY / 2, maxY];
   const formatSpeedTick = (tick: number) =>
     `${Number.isInteger(tick) ? tick : tick.toFixed(1)}/m`;
 
-  const qualifiedRuns = (sIdx: number, points: ChartPoint[]): string[] => {
-    const runs: string[] = [];
-    let current: string[] = [];
+  const lineSegments = (points: ChartPoint[]) => {
+    const segments: Array<{
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      solid: boolean;
+    }> = [];
+    let prev: { idx: number; value: number; n: number } | null = null;
     points.forEach((p, idx) => {
-      if (p.value !== null && p.n >= minQualified) {
-        current.push(
-          `${(xFor(idx) + xOffsets[sIdx][idx]).toFixed(1)},${yFor(p.value).toFixed(1)}`
-        );
-      } else if (current.length > 0) {
-        if (current.length >= 2) runs.push(current.join(" "));
-        current = [];
+      if (p.value === null) return;
+      if (prev !== null) {
+        segments.push({
+          x1: xFor(prev.idx),
+          y1: yFor(prev.value),
+          x2: xFor(idx),
+          y2: yFor(p.value),
+          solid:
+            idx === prev.idx + 1 &&
+            prev.n >= minQualified &&
+            p.n >= minQualified,
+        });
       }
+      prev = { idx, value: p.value, n: p.n };
     });
-    if (current.length >= 2) runs.push(current.join(" "));
-    return runs;
+    return segments;
   };
 
   const focusedCol =
@@ -1379,25 +1361,28 @@ function MultiBandLineChart({
             />
           )}
 
-          {series.map((s, sIdx) =>
-            qualifiedRuns(sIdx, s.points).map((coords, runIdx) => (
-              <polyline
-                key={`${s.bucket}-run-${runIdx}`}
-                fill="none"
+          {series.map((s) =>
+            lineSegments(s.points).map((seg, segIdx) => (
+              <line
+                key={`${s.bucket}-seg-${segIdx}`}
+                x1={seg.x1}
+                y1={seg.y1}
+                x2={seg.x2}
+                y2={seg.y2}
                 stroke={s.color}
-                strokeWidth="2.2"
+                strokeWidth={seg.solid ? 2.2 : 1.9}
+                strokeOpacity={seg.solid ? 1 : 0.72}
+                strokeDasharray={seg.solid ? undefined : "2 4"}
                 strokeLinecap="round"
-                strokeLinejoin="round"
-                points={coords}
                 pointerEvents="none"
               />
             ))
           )}
 
-          {series.map((s, sIdx) =>
+          {series.map((s) =>
             s.points.map((p, idx) => {
               if (p.value === null) return null;
-              const cx = xFor(idx) + xOffsets[sIdx][idx];
+              const cx = xFor(idx);
               const clippedAbove = yFormat === "speed" && p.value > maxY;
               const cy = yFor(p.value);
               const qualified = p.n >= minQualified;
