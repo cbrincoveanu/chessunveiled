@@ -19,13 +19,13 @@
     "chess.js": "^1.0.0-beta.8",
     "chessground": "^9.1.1",
     "lucide-react": "^0.460.0",
-    "react": "^18.3.1",
+    "react": "^19.3.1",
     "react-dom": "^18.3.1",
     "stockfish": "^17.1.0"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
-    "@types/react": "^18.3.12",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^18.3.1",
     "@vitejs/plugin-react": "^6.3.1",
     "tailwindcss": "^4.0.0",
