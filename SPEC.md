@@ -182,14 +182,17 @@ every read, mutation, and poll.
   user’s rating by more than 750 points, so high-rated shared-cache puzzles cannot
   leak to low-rated users. If Lichess rate-limits a fetch, a cached puzzle inside
   the widened safe band is used before returning 429.
-- Speed Stats aggregates first-sight versus repeat median time and accuracy in
+- Speed Stats covers the last 12 weeks with a fixed multi-chart layout across
   400-point rating bands (`<1200`, `1200-1599`, `1600-1999`, `2000-2399`,
-  `2400+`), compares the last 14 days with the preceding 14 (once history
-  exceeds 14 days), provides a per-band weekly trend with median puzzles/min +
-  IQR, accuracy, and baseline fast-solve rate (hiding series/weeks with
-  `n < 8`) plus a weekly Volume bar chart (all active weeks), lists the 25 most
-  recent puzzle attempts with current SRS status, keeps long solves intact, and
-  flags impulsive misses.
+  `2400+`): 14-day KPI summary cards and comparison with the preceding 14 days
+  (once history exceeds 14 days), weekly first-sight accuracy, weekly
+  first-sight solved-only speed (puzzles/min), repetition curves for accuracy
+  and solved-only speed across attempt buckets `1st` / `2nd` / `3rd` / `4+`
+  (noting SRS selection bias on higher repeats), weekly first-sight fast &
+  right rate, and weekly volume stacked by attempt bucket. Points with `n < 8`
+  render as unconnected hollow dots. The page also lists the 25 most recent
+  puzzle attempts with current SRS status, keeps long solves intact, and flags
+  impulsive misses.
 - `GET /api/stats/public` serves anonymous aggregate counts (cached for 60s)
   for the footer Site stats overlay.
 

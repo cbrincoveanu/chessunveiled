@@ -905,6 +905,18 @@ RATING_BANDS = [
     "2000-2399",
     "2400+",
 ]
+ATTEMPT_BUCKETS = ["1", "2", "3", "4+"]
+
+
+def _attempt_bucket(attempt_no: int) -> str:
+    n = int(attempt_no)
+    if n <= 1:
+        return "1"
+    if n == 2:
+        return "2"
+    if n == 3:
+        return "3"
+    return "4+"
 
 
 def _rating_bucket(rating: int | None) -> str:
@@ -957,8 +969,10 @@ def _iqr_ms(items: list[dict[str, Any]]) -> tuple[float | None, float | None]:
 
 def _summarize_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
     first = [item for item in items if item["is_first_sight"]]
+    first_solved = [item for item in first if item["solved"]]
     repeat = [item for item in items if not item["is_first_sight"]]
     first_q1, first_q3 = _iqr_ms(first)
+    first_solved_q1, first_solved_q3 = _iqr_ms(first_solved)
     repeat_q1, repeat_q3 = _iqr_ms(repeat)
     return {
         "first_attempts": len(first),
@@ -967,12 +981,30 @@ def _summarize_slice(items: list[dict[str, Any]]) -> dict[str, Any]:
         "first_median_ms": _median_ms(first),
         "first_q1_ms": first_q1,
         "first_q3_ms": first_q3,
+        "first_solved_count": len(first_solved),
+        "first_solved_median_ms": _median_ms(first_solved),
+        "first_solved_q1_ms": first_solved_q1,
+        "first_solved_q3_ms": first_solved_q3,
         "repeat_attempts": len(repeat),
         "repeat_accuracy": _accuracy_pct(repeat),
         "repeat_fast_rate": _fast_rate_pct(repeat),
         "repeat_median_ms": _median_ms(repeat),
         "repeat_q1_ms": repeat_q1,
         "repeat_q3_ms": repeat_q3,
+    }
+
+
+def _summarize_attempt_bucket(items: list[dict[str, Any]]) -> dict[str, Any]:
+    solved = [item for item in items if item["solved"]]
+    q1, q3 = _iqr_ms(solved)
+    return {
+        "attempts": len(items),
+        "solved_count": len(solved),
+        "accuracy": _accuracy_pct(items),
+        "fast_rate": _fast_rate_pct(items),
+        "solved_median_ms": _median_ms(solved),
+        "solved_q1_ms": q1,
+        "solved_q3_ms": q3,
     }
 
 
@@ -1060,6 +1092,7 @@ def speed_stats(user_id: str) -> dict[str, Any]:
     last = [dict(row) for row in rows_28 if row["created_at"] >= window_start]
     previous = [dict(row) for row in rows_28 if since_28 <= row["created_at"] < window_start]
     last_first = [row for row in last if row["is_first_sight"]]
+    last_first_solved = [row for row in last_first if row["solved"]]
     last_repeat = [row for row in last if not row["is_first_sight"]]
 
     last_acc = _accuracy_pct(last)
@@ -1071,8 +1104,8 @@ def speed_stats(user_id: str) -> dict[str, Any]:
     impulsive = [row for row in last if row["impulsive_fail"]]
 
     # Build a weekly series (Monday UTC week start) over the last 12 weeks,
-    # omitting weeks with no attempts. Each week includes both overall metrics
-    # and a per-400-point-band breakdown for apples-to-apples comparisons.
+    # omitting weeks with no attempts. Each week includes both overall metrics,
+    # a per-400-point-band breakdown, and volume split by attempt bucket.
     by_week: dict[str, list[dict[str, Any]]] = {}
     for row in rows:
         day = row["created_at"].astimezone(timezone.utc).date()
@@ -1084,8 +1117,10 @@ def speed_stats(user_id: str) -> dict[str, Any]:
         week_rows = by_week[week_start]
         week_dt = datetime.fromisoformat(week_start)
         week_bands: dict[str, list[dict[str, Any]]] = {}
+        attempt_counts = {ab: 0 for ab in ATTEMPT_BUCKETS}
         for row in week_rows:
             week_bands.setdefault(_rating_bucket(row["puzzle_rating"]), []).append(row)
+            attempt_counts[_attempt_bucket(int(row["attempt_no"]))] += 1
         by_band = {
             bucket: _summarize_slice(week_bands[bucket])
             for bucket in RATING_BANDS
@@ -1097,8 +1132,30 @@ def speed_stats(user_id: str) -> dict[str, Any]:
                 "label": week_dt.strftime("%b %-d"),
                 "overall": _summarize_slice(week_rows),
                 "by_band": by_band,
+                "attempt_counts": attempt_counts,
             }
         )
+
+    # Repetition curve over the same last-12-weeks window, grouped by rating
+    # band and attempt bucket ("1", "2", "3", "4+").
+    curve_groups: dict[str, dict[str, list[dict[str, Any]]]] = {}
+    for row in rows:
+        bucket = _rating_bucket(row["puzzle_rating"])
+        ab = _attempt_bucket(int(row["attempt_no"]))
+        curve_groups.setdefault(bucket, {k: [] for k in ATTEMPT_BUCKETS})[ab].append(
+            dict(row)
+        )
+    repeat_curve = [
+        {
+            "bucket": bucket,
+            "points": {
+                ab: _summarize_attempt_bucket(curve_groups[bucket][ab])
+                for ab in ATTEMPT_BUCKETS
+            },
+        }
+        for bucket in RATING_BANDS
+        if bucket in curve_groups
+    ]
 
     recent_attempts = [
         {
@@ -1138,6 +1195,7 @@ def speed_stats(user_id: str) -> dict[str, Any]:
         "period_days": 14,
         "bands": bands,
         "weekly_trend": weekly_trend,
+        "repeat_curve": repeat_curve,
         "recent_attempts": recent_attempts,
         "deltas": {
             "accuracy_pct": (
@@ -1163,11 +1221,14 @@ def speed_stats(user_id: str) -> dict[str, Any]:
             "accuracy_last_14": last_acc,
             "avg_ms_last_14": last_avg,
             "median_ms_last_14": last_med,
+            "fast_rate_last_14": _fast_rate_pct(last),
             "first_sight_attempts": len(last_first),
             "repeat_attempts": len(last_repeat),
             "first_accuracy_last_14": _accuracy_pct(last_first),
+            "first_fast_rate_last_14": _fast_rate_pct(last_first),
             "repeat_accuracy_last_14": _accuracy_pct(last_repeat),
             "first_median_ms_last_14": _median_ms(last_first),
+            "first_solved_median_ms_last_14": _median_ms(last_first_solved),
             "repeat_median_ms_last_14": _median_ms(last_repeat),
             "previous_attempts": len(previous),
             "impulsive_misses": len(impulsive),

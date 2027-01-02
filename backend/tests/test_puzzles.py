@@ -982,6 +982,81 @@ async def test_speed_stats_includes_recent_attempts_isolated_per_user(make_user)
     assert speed_stats(bob["id"])["recent_attempts"] == []
 
 
+@pytest.mark.asyncio
+async def test_speed_stats_repeat_curve_solved_only_and_attempt_counts(make_user):
+    alice = make_user("alice")
+    bob = make_user("bob")
+    _insert_puzzle("c1", rating=1700)
+    now = datetime.now(timezone.utc)
+    old = now - timedelta(days=90)
+    with db_session() as conn:
+        conn.execute(
+            """
+            INSERT INTO puzzle_attempts
+                (user_id, puzzle_id, attempt_no, is_first_sight, solved,
+                 elapsed_ms, user_plies, ms_per_ply, puzzle_rating,
+                 difficulty_bucket, created_at)
+            VALUES
+                -- First sight: 2s miss must not affect solved median (12s, 20s -> 16s).
+                (%s, 'c1', 1, TRUE, FALSE, 2000, 2, 1000.0, 1700, 'normal', %s),
+                (%s, 'c1', 1, TRUE, TRUE, 12000, 2, 6000.0, 1700, 'normal', %s),
+                (%s, 'c1', 1, TRUE, TRUE, 20000, 2, 10000.0, 1700, 'normal', %s),
+                -- Repeat buckets: #2, #3, #4 and #6 (both in 4+).
+                (%s, 'c1', 2, FALSE, TRUE, 10000, 2, 5000.0, 1700, 'normal', %s),
+                (%s, 'c1', 3, FALSE, FALSE, 3000, 2, 1500.0, 1700, 'normal', %s),
+                (%s, 'c1', 4, FALSE, TRUE, 8000, 2, 4000.0, 1700, 'normal', %s),
+                (%s, 'c1', 6, FALSE, TRUE, 4000, 2, 2000.0, 1700, 'normal', %s),
+                -- Older than 12 weeks: excluded from repeat_curve and weekly_trend.
+                (%s, 'c1', 1, TRUE, TRUE, 99000, 2, 49500.0, 1700, 'normal', %s)
+            """,
+            (
+                alice["id"], now,
+                alice["id"], now,
+                alice["id"], now,
+                alice["id"], now,
+                alice["id"], now,
+                alice["id"], now,
+                alice["id"], now,
+                alice["id"], old,
+            ),
+        )
+
+    stats = speed_stats(alice["id"])
+    assert len(stats["weekly_trend"]) == 1
+    week = stats["weekly_trend"][0]
+    assert week["attempt_counts"] == {"1": 3, "2": 1, "3": 1, "4+": 2}
+    band_slice = week["by_band"]["1600-1999"]
+    assert band_slice["first_attempts"] == 3
+    assert band_slice["first_solved_count"] == 2
+    assert band_slice["first_solved_median_ms"] == 16000.0
+    assert band_slice["first_solved_q1_ms"] == 14000.0
+    assert band_slice["first_solved_q3_ms"] == 18000.0
+
+    assert stats["totals"]["first_solved_median_ms_last_14"] == 16000.0
+    # user_plies=2 -> baseline fast threshold 17.5s; 1 of 3 first sights solved & fast.
+    assert stats["totals"]["first_fast_rate_last_14"] == 33.3
+    # 4 of 7 total solved & fast (12s, 10s, 8s, 4s).
+    assert stats["totals"]["fast_rate_last_14"] == 57.1
+
+    assert len(stats["repeat_curve"]) == 1
+    curve = stats["repeat_curve"][0]
+    assert curve["bucket"] == "1600-1999"
+    assert curve["points"]["1"]["attempts"] == 3
+    assert curve["points"]["1"]["solved_count"] == 2
+    assert curve["points"]["1"]["accuracy"] == 66.7
+    assert curve["points"]["1"]["solved_median_ms"] == 16000.0
+    assert curve["points"]["2"]["solved_median_ms"] == 10000.0
+    assert curve["points"]["3"]["attempts"] == 1
+    assert curve["points"]["3"]["solved_count"] == 0
+    assert curve["points"]["3"]["solved_median_ms"] is None
+    assert curve["points"]["3"]["accuracy"] == 0.0
+    assert curve["points"]["4+"]["attempts"] == 2
+    assert curve["points"]["4+"]["solved_count"] == 2
+    assert curve["points"]["4+"]["solved_median_ms"] == 6000.0
+
+    assert speed_stats(bob["id"])["repeat_curve"] == []
+
+
 
 
 

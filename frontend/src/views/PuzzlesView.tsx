@@ -24,10 +24,10 @@ import { ChessBoard } from "../components/ChessBoard";
 import { shouldIgnoreKeyEvent } from "../keyboard";
 import type {
   Color,
+  PuzzleAttemptBucket,
   PuzzleProgress,
   PuzzleResult,
   PuzzleSpeedStats,
-  PuzzleSpeedTrendSlice,
   PuzzleSpeedWeeklyPoint,
   PuzzleStart,
 } from "../types";
@@ -689,6 +689,23 @@ function SolutionReview({
 }
 
 const BAND_ORDER = ["<1200", "1200-1599", "1600-1999", "2000-2399", "2400+"];
+const BAND_COLORS: Record<string, string> = {
+  "<1200": "#94a3b8",
+  "1200-1599": "#38bdf8",
+  "1600-1999": "#34d399",
+  "2000-2399": "#fbbf24",
+  "2400+": "#fb7185",
+};
+const ATTEMPT_BUCKET_META: Array<{
+  key: PuzzleAttemptBucket;
+  label: string;
+  color: string;
+}> = [
+  { key: "1", label: "1st", color: "#38bdf8" },
+  { key: "2", label: "2nd", color: "#34d399" },
+  { key: "3", label: "3rd", color: "#fbbf24" },
+  { key: "4+", label: "4+", color: "#a78bfa" },
+];
 const MIN_TREND_SAMPLES = 8;
 
 function formatRelativeTime(iso: string): string {
@@ -705,9 +722,17 @@ function formatRelativeTime(iso: string): string {
   return new Date(then).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function msToPerMin(ms: number | null): number | null {
-  if (ms === null || ms <= 0) return null;
+function msToPerMin(ms: number | null | undefined): number | null {
+  if (ms === null || ms === undefined || ms <= 0) return null;
   return 60000 / ms;
+}
+
+function formatSpeedIqr(q1Ms: number | null, q3Ms: number | null): string {
+  // Strictly decreasing transform: q3_ms -> lower pace, q1_ms -> upper pace.
+  const low = msToPerMin(q3Ms);
+  const high = msToPerMin(q1Ms);
+  if (low === null || high === null) return "";
+  return ` · IQR ${low.toFixed(1)}–${high.toFixed(1)}/min`;
 }
 
 function SpeedStatsPanel({
@@ -717,42 +742,6 @@ function SpeedStatsPanel({
   stats: PuzzleSpeedStats | null;
   loading: boolean;
 }) {
-  const [trendMode, setTrendMode] = useState<"speed" | "accuracy" | "fast" | "volume">("speed");
-  const [selectedBand, setSelectedBand] = useState<string | null>(null);
-
-  const availableBands = useMemo(() => {
-    if (!stats) return [];
-    const seen = new Set<string>();
-    for (const band of stats.bands) seen.add(band.bucket);
-    for (const week of stats.weekly_trend ?? []) {
-      for (const bucket of Object.keys(week.by_band)) seen.add(bucket);
-    }
-    return BAND_ORDER.filter((b) => seen.has(b));
-  }, [stats]);
-
-  const defaultBand = useMemo(() => {
-    if (!stats || availableBands.length === 0) return "all";
-    let best = availableBands[0];
-    let bestCount = -1;
-    for (const bucket of availableBands) {
-      let count = 0;
-      for (const week of stats.weekly_trend ?? []) {
-        const slice = week.by_band[bucket];
-        if (slice) count += slice.first_attempts + slice.repeat_attempts;
-      }
-      if (count > bestCount) {
-        bestCount = count;
-        best = bucket;
-      }
-    }
-    return best;
-  }, [stats, availableBands]);
-
-  const activeBand =
-    selectedBand && (selectedBand === "all" || availableBands.includes(selectedBand))
-      ? selectedBand
-      : defaultBand;
-
   if (loading && !stats) {
     return (
       <div className="p-6 rounded-xl bg-[#161d26] border border-slate-800 text-sm text-slate-400 animate-pulse">
@@ -769,27 +758,130 @@ function SpeedStatsPanel({
   }
 
   const totals = stats.totals;
-  const allBandWeeks = (stats.weekly_trend ?? [])
-    .map((week: PuzzleSpeedWeeklyPoint) => {
-      const slice: PuzzleSpeedTrendSlice | undefined =
-        activeBand === "all" ? week.overall : week.by_band[activeBand];
-      if (!slice || (slice.first_attempts === 0 && slice.repeat_attempts === 0)) {
-        return null;
-      }
-      return { week_start: week.week_start, label: week.label, ...slice };
-    })
-    .filter(
-      (item): item is { week_start: string; label: string } & PuzzleSpeedTrendSlice =>
-        item !== null
-    );
-  const qualifiedWeeks = allBandWeeks.filter(
-    (week) =>
-      week.first_attempts >= MIN_TREND_SAMPLES ||
-      week.repeat_attempts >= MIN_TREND_SAMPLES
+  const weeks = stats.weekly_trend ?? [];
+  const weekLabels = weeks.map((w) => w.label);
+  const attemptLabels = ATTEMPT_BUCKET_META.map((m) => m.label);
+  const repeatCurve = stats.repeat_curve ?? [];
+  const curveByBand = new Map(repeatCurve.map((item) => [item.bucket, item]));
+  const activeBands = BAND_ORDER.filter(
+    (bucket) =>
+      curveByBand.has(bucket) || weeks.some((week) => Boolean(week.by_band[bucket]))
   );
-  const trendPoints = trendMode === "volume" ? allBandWeeks : qualifiedWeeks;
-  const hiddenWeekCount =
-    trendMode === "volume" ? 0 : allBandWeeks.length - qualifiedWeeks.length;
+  const firstSolvedPerMin = msToPerMin(totals.first_solved_median_ms_last_14);
+
+  const firstSightAccuracySeries: ChartSeries[] = activeBands
+    .map((bucket) => ({
+      bucket,
+      color: BAND_COLORS[bucket] ?? "#94a3b8",
+      points: weeks.map((week) => {
+        const slice = week.by_band[bucket];
+        if (!slice || slice.first_attempts === 0) {
+          return { value: null, n: 0, tooltip: "" };
+        }
+        return {
+          value: slice.first_accuracy,
+          n: slice.first_attempts,
+          tooltip: `Week of ${week.label} · ${bucket} first sight: ${formatPct(
+            slice.first_accuracy
+          )} (n=${slice.first_attempts})`,
+        };
+      }),
+    }))
+    .filter((s) => s.points.some((p) => p.value !== null));
+
+  const firstSightSpeedSeries: ChartSeries[] = activeBands
+    .map((bucket) => ({
+      bucket,
+      color: BAND_COLORS[bucket] ?? "#94a3b8",
+      points: weeks.map((week) => {
+        const slice = week.by_band[bucket];
+        const perMin = slice ? msToPerMin(slice.first_solved_median_ms) : null;
+        if (!slice || slice.first_solved_count === 0 || perMin === null) {
+          return { value: null, n: 0, tooltip: "" };
+        }
+        return {
+          value: perMin,
+          n: slice.first_solved_count,
+          tooltip: `Week of ${week.label} · ${bucket} first sight solved: ${perMin.toFixed(
+            1
+          )}/min (med ${formatSeconds(slice.first_solved_median_ms)})${formatSpeedIqr(
+            slice.first_solved_q1_ms,
+            slice.first_solved_q3_ms
+          )} (n=${slice.first_solved_count} solved)`,
+        };
+      }),
+    }))
+    .filter((s) => s.points.some((p) => p.value !== null));
+
+  const firstSightFastSeries: ChartSeries[] = activeBands
+    .map((bucket) => ({
+      bucket,
+      color: BAND_COLORS[bucket] ?? "#94a3b8",
+      points: weeks.map((week) => {
+        const slice = week.by_band[bucket];
+        if (!slice || slice.first_attempts === 0) {
+          return { value: null, n: 0, tooltip: "" };
+        }
+        return {
+          value: slice.first_fast_rate,
+          n: slice.first_attempts,
+          tooltip: `Week of ${week.label} · ${bucket} first sight fast & right: ${formatPct(
+            slice.first_fast_rate
+          )} (n=${slice.first_attempts})`,
+        };
+      }),
+    }))
+    .filter((s) => s.points.some((p) => p.value !== null));
+
+  const repeatAccuracySeries: ChartSeries[] = activeBands
+    .map((bucket) => {
+      const band = curveByBand.get(bucket);
+      return {
+        bucket,
+        color: BAND_COLORS[bucket] ?? "#94a3b8",
+        points: ATTEMPT_BUCKET_META.map(({ key, label }) => {
+          const pt = band?.points[key];
+          if (!pt || pt.attempts === 0) {
+            return { value: null, n: 0, tooltip: "" };
+          }
+          return {
+            value: pt.accuracy,
+            n: pt.attempts,
+            tooltip: `Attempt ${label} · ${bucket}: ${formatPct(
+              pt.accuracy
+            )} accuracy (n=${pt.attempts})`,
+          };
+        }),
+      };
+    })
+    .filter((s) => s.points.some((p) => p.value !== null));
+
+  const repeatSpeedSeries: ChartSeries[] = activeBands
+    .map((bucket) => {
+      const band = curveByBand.get(bucket);
+      return {
+        bucket,
+        color: BAND_COLORS[bucket] ?? "#94a3b8",
+        points: ATTEMPT_BUCKET_META.map(({ key, label }) => {
+          const pt = band?.points[key];
+          const perMin = pt ? msToPerMin(pt.solved_median_ms) : null;
+          if (!pt || pt.solved_count === 0 || perMin === null) {
+            return { value: null, n: 0, tooltip: "" };
+          }
+          return {
+            value: perMin,
+            n: pt.solved_count,
+            tooltip: `Attempt ${label} · ${bucket} solved: ${perMin.toFixed(
+              1
+            )}/min (med ${formatSeconds(pt.solved_median_ms)})${formatSpeedIqr(
+              pt.solved_q1_ms,
+              pt.solved_q3_ms
+            )} (n=${pt.solved_count} solved)`,
+          };
+        }),
+      };
+    })
+    .filter((s) => s.points.some((p) => p.value !== null));
 
   return (
     <div className="space-y-3">
@@ -800,18 +892,16 @@ function SpeedStatsPanel({
           detail={`${totals.first_sight_attempts} first · ${totals.repeat_attempts} repeat`}
         />
         <StatCard
-          label="Accuracy (14d)"
-          value={formatPct(totals.accuracy_last_14)}
-          detail={`First ${formatPct(totals.first_accuracy_last_14)} · Repeat ${formatPct(
-            totals.repeat_accuracy_last_14
+          label="First-sight acc (14d)"
+          value={formatPct(totals.first_accuracy_last_14)}
+          detail={`Overall ${formatPct(totals.accuracy_last_14)} · Fast & right ${formatPct(
+            totals.first_fast_rate_last_14
           )}`}
         />
         <StatCard
-          label="Median time (14d)"
-          value={formatSeconds(totals.median_ms_last_14)}
-          detail={`First ${formatSeconds(totals.first_median_ms_last_14)} · Repeat ${formatSeconds(
-            totals.repeat_median_ms_last_14
-          )}`}
+          label="First-sight speed (14d)"
+          value={firstSolvedPerMin !== null ? `${firstSolvedPerMin.toFixed(1)}/min` : "—"}
+          detail={`Solved median ${formatSeconds(totals.first_solved_median_ms_last_14)}`}
           tone="amber"
         />
         <StatCard
@@ -856,176 +946,133 @@ function SpeedStatsPanel({
         )}
       </div>
 
-      <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      {activeBands.length > 0 && (
+        <div className="px-3 py-2 rounded-xl bg-[#161d26] border border-slate-800 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center gap-3">
+            {activeBands.map((bucket) => (
+              <span key={bucket} className="inline-flex items-center gap-1.5 font-mono">
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: BAND_COLORS[bucket] ?? "#94a3b8" }}
+                />
+                {bucket}
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3 text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-slate-300" />
+              n ≥ {MIN_TREND_SAMPLES}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full border-[1.5px] border-slate-300/70 bg-[#161d26]" />
+              n &lt; {MIN_TREND_SAMPLES}
+            </span>
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
           <div>
-            <h3 className="text-sm font-semibold text-slate-100">Weekly trend</h3>
+            <h3 className="text-sm font-semibold text-slate-100">
+              First-sight accuracy over time
+            </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              {trendMode === "volume"
-                ? `Attempts per week in ${
-                    activeBand === "all" ? "all rating bands" : activeBand
-                  } (first sight + repeats).`
-                : trendMode === "speed"
-                ? activeBand === "all"
-                  ? `All rating bands combined · median puzzles/min & IQR (higher is faster, n ≥ ${MIN_TREND_SAMPLES}).`
-                  : `Comparing ${activeBand} puzzles · median puzzles/min & IQR (higher is faster, n ≥ ${MIN_TREND_SAMPLES}).`
-                : trendMode === "fast"
-                ? activeBand === "all"
-                  ? `All rating bands combined · % solved right & within baseline target (n ≥ ${MIN_TREND_SAMPLES}).`
-                  : `Comparing ${activeBand} puzzles · % solved right & within baseline target (n ≥ ${MIN_TREND_SAMPLES}).`
-                : activeBand === "all"
-                ? `All rating bands combined · accuracy (n ≥ ${MIN_TREND_SAMPLES}).`
-                : `Comparing ${activeBand} puzzles · accuracy (n ≥ ${MIN_TREND_SAMPLES}).`}
+              Weekly %, attempt #1 only (last 12 weeks).
             </p>
           </div>
-          <div className="inline-flex flex-wrap rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
-            <button
-              onClick={() => setTrendMode("speed")}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                trendMode === "speed"
-                  ? "bg-emerald-500/20 text-emerald-300"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Speed (/min)
-            </button>
-            <button
-              onClick={() => setTrendMode("accuracy")}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                trendMode === "accuracy"
-                  ? "bg-emerald-500/20 text-emerald-300"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Accuracy (%)
-            </button>
-            <button
-              onClick={() => setTrendMode("fast")}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                trendMode === "fast"
-                  ? "bg-emerald-500/20 text-emerald-300"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Fast &amp; right (%)
-            </button>
-            <button
-              onClick={() => setTrendMode("volume")}
-              className={`px-2.5 py-1 rounded-md font-semibold ${
-                trendMode === "volume"
-                  ? "bg-emerald-500/20 text-emerald-300"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Volume
-            </button>
-          </div>
-        </div>
-        {availableBands.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 text-[11px]">
-            {availableBands.map((bucket) => (
-              <button
-                key={bucket}
-                onClick={() => setSelectedBand(bucket)}
-                className={`px-2.5 py-1 rounded-lg border font-mono transition ${
-                  activeBand === bucket
-                    ? "bg-sky-500/20 border-sky-500/40 text-sky-300 font-semibold"
-                    : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                {bucket}
-              </button>
-            ))}
-            <button
-              onClick={() => setSelectedBand("all")}
-              className={`px-2.5 py-1 rounded-lg border transition ${
-                activeBand === "all"
-                  ? "bg-sky-500/20 border-sky-500/40 text-sky-300 font-semibold"
-                  : "bg-slate-900/70 border-slate-800 text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              All bands
-            </button>
-          </div>
-        )}
-        <WeeklyTrendChart
-          points={trendPoints}
-          hiddenWeekCount={hiddenWeekCount}
-          mode={trendMode}
-          bandLabel={activeBand}
-        />
-      </section>
+          <MultiBandLineChart
+            xLabels={weekLabels}
+            series={firstSightAccuracySeries}
+            yFormat="pct"
+            ariaLabel="Weekly first-sight accuracy by rating band"
+            emptyMessage="No first-sight attempts in the last 12 weeks yet."
+          />
+        </section>
 
-      <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-100">
-            First sight vs repeat speedup
-          </h3>
-          <p className="text-[11px] text-slate-500 mt-0.5">
-            Median solve time and accuracy over the last 28 days, by 400-point rating band.
-          </p>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs min-w-[600px]">
-            <thead>
-              <tr className="text-left text-[10px] uppercase tracking-wide text-slate-500 border-b border-slate-800">
-                <th className="py-2">Rating</th>
-                <th className="py-2 text-right">First</th>
-                <th className="py-2 text-right">First acc</th>
-                <th className="py-2 text-right">First med</th>
-                <th className="py-2 text-right">Repeat</th>
-                <th className="py-2 text-right">Repeat acc</th>
-                <th className="py-2 text-right">Repeat med</th>
-                <th className="py-2 text-right">Speedup</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-800/70">
-              {stats.bands.length === 0 ? (
-                <tr>
-                  <td colSpan={8} className="py-4 text-center text-slate-500">
-                    No rated first-sight attempts yet.
-                  </td>
-                </tr>
-              ) : (
-                stats.bands.map((band) => (
-                  <tr key={band.bucket} className="text-slate-300">
-                    <td className="py-2 font-mono">{band.bucket}</td>
-                    <td className="py-2 text-right tabular-nums">{band.first_attempts}</td>
-                    <td className="py-2 text-right tabular-nums">
-                      {formatPct(band.first_accuracy)}
-                    </td>
-                    <td className="py-2 text-right tabular-nums">
-                      {formatSeconds(band.first_median_ms)}
-                    </td>
-                    <td className="py-2 text-right tabular-nums">{band.repeat_attempts}</td>
-                    <td className="py-2 text-right tabular-nums">
-                      {formatPct(band.repeat_accuracy)}
-                    </td>
-                    <td className="py-2 text-right tabular-nums">
-                      {formatSeconds(band.repeat_median_ms)}
-                    </td>
-                    <td
-                      className={`py-2 text-right tabular-nums font-semibold ${
-                        band.compression_pct === null
-                          ? "text-slate-500"
-                          : band.compression_pct > 0
-                          ? "text-emerald-300"
-                          : band.compression_pct < 0
-                          ? "text-rose-300"
-                          : "text-slate-400"
-                      }`}
-                    >
-                      {band.compression_pct === null
-                        ? "—"
-                        : `${band.compression_pct > 0 ? "+" : ""}${band.compression_pct}%`}
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">
+              First-sight solved speed over time
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Weekly median puzzles/min on solved attempt #1 tries (higher is faster).
+            </p>
+          </div>
+          <MultiBandLineChart
+            xLabels={weekLabels}
+            series={firstSightSpeedSeries}
+            yFormat="speed"
+            ariaLabel="Weekly first-sight solved speed by rating band"
+            emptyMessage="No solved first-sight attempts in the last 12 weeks yet."
+          />
+        </section>
+
+        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">
+              Accuracy by attempt #
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Last 12 weeks. Higher repeats skew toward missed puzzles returning every 2d.
+            </p>
+          </div>
+          <MultiBandLineChart
+            xLabels={attemptLabels}
+            series={repeatAccuracySeries}
+            yFormat="pct"
+            ariaLabel="Accuracy by attempt number and rating band"
+            emptyMessage="No puzzle attempts in the last 12 weeks yet."
+          />
+        </section>
+
+        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">
+              Solved speed by attempt #
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Last 12 weeks, solved tries only. Higher repeats skew toward stickier puzzles.
+            </p>
+          </div>
+          <MultiBandLineChart
+            xLabels={attemptLabels}
+            series={repeatSpeedSeries}
+            yFormat="speed"
+            ariaLabel="Solved speed by attempt number and rating band"
+            emptyMessage="No solved attempts in the last 12 weeks yet."
+          />
+        </section>
+
+        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">
+              First-sight fast &amp; right over time
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              Weekly % solved right &amp; within baseline target on attempt #1.
+            </p>
+          </div>
+          <MultiBandLineChart
+            xLabels={weekLabels}
+            series={firstSightFastSeries}
+            yFormat="pct"
+            ariaLabel="Weekly first-sight fast and right rate by rating band"
+            emptyMessage="No first-sight attempts in the last 12 weeks yet."
+          />
+        </section>
+
+        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-100">Weekly volume</h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              All attempts per week, stacked by attempt # (last 12 weeks).
+            </p>
+          </div>
+          <WeeklyVolumeChart points={weeks} />
+        </section>
+      </div>
 
       <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
         <div>
@@ -1162,202 +1209,227 @@ function SpeedStatsPanel({
   );
 }
 
-function WeeklyTrendChart({
-  points,
-  hiddenWeekCount,
-  mode,
-  bandLabel,
+interface ChartPoint {
+  value: number | null;
+  n: number;
+  tooltip: string;
+}
+
+interface ChartSeries {
+  bucket: string;
+  color: string;
+  points: ChartPoint[];
+}
+
+function MultiBandLineChart({
+  xLabels,
+  series,
+  yFormat,
+  ariaLabel,
+  emptyMessage,
+  minQualified = MIN_TREND_SAMPLES,
 }: {
-  points: Array<{ week_start: string; label: string } & PuzzleSpeedTrendSlice>;
-  hiddenWeekCount: number;
-  mode: "speed" | "accuracy" | "fast" | "volume";
-  bandLabel: string;
+  xLabels: string[];
+  series: ChartSeries[];
+  yFormat: "pct" | "speed";
+  ariaLabel: string;
+  emptyMessage: string;
+  minQualified?: number;
 }) {
-  if (points.length === 0) {
-    return (
-      <p className="text-xs text-slate-500">
-        {hiddenWeekCount > 0
-          ? `No week has at least ${MIN_TREND_SAMPLES} attempts in this band yet (${hiddenWeekCount} smaller week${hiddenWeekCount === 1 ? "" : "s"} hidden).`
-          : "No attempts in this rating band yet."}
-      </p>
-    );
+  const hasAnyPoint =
+    xLabels.length > 0 && series.some((s) => s.points.some((p) => p.value !== null));
+  if (!hasAnyPoint) {
+    return <p className="text-xs text-slate-500">{emptyMessage}</p>;
   }
 
-  const width = Math.max(640, points.length * 64);
-  const height = 172;
-  const padLeft = 46;
-  const padRight = 22;
-  const padTop = 20;
-  const padBottom = 30;
+  const width = Math.max(380, xLabels.length * 46);
+  const height = 186;
+  const padLeft = 40;
+  const padRight = 18;
+  const padTop = 18;
+  const padBottom = 28;
   const innerW = width - padLeft - padRight;
   const innerH = height - padTop - padBottom;
-  const scope = bandLabel === "all" ? "all bands" : bandLabel;
 
-  if (mode === "volume") {
-    const totals = points.map((p) => p.first_attempts + p.repeat_attempts);
-    const maxTotal = Math.max(4, Math.ceil((Math.max(1, ...totals) * 1.15) / 2) * 2);
-    const yFor = (val: number) =>
-      padTop + innerH - (Math.max(0, Math.min(maxTotal, val)) / maxTotal) * innerH;
-    const slotW = innerW / points.length;
-    const barW = Math.min(38, Math.max(16, slotW * 0.52));
-    const gridTicks = [0, Math.round(maxTotal / 2), maxTotal];
-
-    return (
-      <div className="space-y-2">
-        <div className="overflow-x-auto">
-          <svg
-            viewBox={`0 0 ${width} ${height}`}
-            className="w-full h-auto"
-            style={{ minWidth: `${Math.min(width, Math.max(320, points.length * 52))}px` }}
-            role="img"
-            aria-label={`Weekly puzzle volume for ${scope}`}
-          >
-            {gridTicks.map((tick) => {
-              const y = yFor(tick);
-              return (
-                <g key={tick}>
-                  <line
-                    x1={padLeft}
-                    x2={width - padRight}
-                    y1={y}
-                    y2={y}
-                    stroke="rgba(148,163,184,0.16)"
-                    strokeDasharray="3 3"
-                  />
-                  <text
-                    x={padLeft - 6}
-                    y={y + 3}
-                    textAnchor="end"
-                    className="fill-slate-500 text-[10px]"
-                  >
-                    {tick}
-                  </text>
-                </g>
-              );
-            })}
-            {points.map((point, idx) => {
-              const cx = padLeft + (idx + 0.5) * slotW;
-              const x = cx - barW / 2;
-              const total = point.first_attempts + point.repeat_attempts;
-              const firstH = (point.first_attempts / maxTotal) * innerH;
-              const repeatH = (point.repeat_attempts / maxTotal) * innerH;
-              const baseY = padTop + innerH;
-              return (
-                <g key={point.week_start}>
-                  <title>
-                    {`Week of ${point.label} · ${scope}: ${total} tries (${point.first_attempts} first sight, ${point.repeat_attempts} repeats)`}
-                  </title>
-                  {point.first_attempts > 0 && (
-                    <rect
-                      x={x}
-                      y={baseY - firstH}
-                      width={barW}
-                      height={firstH}
-                      rx={point.repeat_attempts === 0 ? 3 : 0}
-                      className="fill-sky-400/85"
-                    />
-                  )}
-                  {point.repeat_attempts > 0 && (
-                    <rect
-                      x={x}
-                      y={baseY - firstH - repeatH}
-                      width={barW}
-                      height={repeatH}
-                      rx={3}
-                      className="fill-emerald-400/85"
-                    />
-                  )}
-                  <text
-                    x={cx}
-                    y={Math.max(12, baseY - firstH - repeatH - 4)}
-                    textAnchor="middle"
-                    className="fill-slate-300 text-[10px] tabular-nums"
-                  >
-                    {total}
-                  </text>
-                  <text
-                    x={cx}
-                    y={height - 10}
-                    textAnchor="middle"
-                    className="fill-slate-400 text-[10px]"
-                  >
-                    {point.label}
-                  </text>
-                </g>
-              );
-            })}
-          </svg>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-sky-400/85" />
-              First sight
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-400/85" />
-              Repeats
-            </span>
-          </div>
-          <span className="text-slate-500">All active weeks shown.</span>
-        </div>
-      </div>
-    );
+  let maxY = 100;
+  if (yFormat === "speed") {
+    const qualifiedValues: number[] = [];
+    const allValues: number[] = [];
+    for (const s of series) {
+      for (const p of s.points) {
+        if (p.value === null || !Number.isFinite(p.value)) continue;
+        allValues.push(p.value);
+        if (p.n >= minQualified) qualifiedValues.push(p.value);
+      }
+    }
+    const rawMax =
+      qualifiedValues.length > 0
+        ? Math.min(Math.max(...allValues), Math.max(...qualifiedValues) * 1.35)
+        : Math.max(0.5, ...allValues);
+    const padded = rawMax * 1.15;
+    maxY = padded > 10 ? Math.ceil(padded / 2) * 2 : Math.max(1, Math.ceil(padded * 2) / 2);
   }
 
-  const firstValues = points.map((p) => {
-    if (p.first_attempts < MIN_TREND_SAMPLES) return null;
-    if (mode === "speed") return msToPerMin(p.first_median_ms);
-    if (mode === "fast") return p.first_fast_rate;
-    return p.first_accuracy;
-  });
-  const repeatValues = points.map((p) => {
-    if (p.repeat_attempts < MIN_TREND_SAMPLES) return null;
-    if (mode === "speed") return msToPerMin(p.repeat_median_ms);
-    if (mode === "fast") return p.repeat_fast_rate;
-    return p.repeat_accuracy;
-  });
-  // Strictly decreasing transform: faster q1_ms becomes the upper pace bound,
-  // and slower q3_ms becomes the lower pace bound.
-  const firstIqrs = points.map((p) => {
-    if (mode !== "speed" || p.first_attempts < MIN_TREND_SAMPLES) return null;
-    const low = msToPerMin(p.first_q3_ms);
-    const high = msToPerMin(p.first_q1_ms);
-    return low !== null && high !== null ? ([low, high] as const) : null;
-  });
-  const repeatIqrs = points.map((p) => {
-    if (mode !== "speed" || p.repeat_attempts < MIN_TREND_SAMPLES) return null;
-    const low = msToPerMin(p.repeat_q3_ms);
-    const high = msToPerMin(p.repeat_q1_ms);
-    return low !== null && high !== null ? ([low, high] as const) : null;
-  });
-
-  const numeric = [
-    ...firstValues,
-    ...repeatValues,
-    ...firstIqrs.map((r) => (r ? r[1] : null)),
-    ...repeatIqrs.map((r) => (r ? r[1] : null)),
-  ].filter((v): v is number => v !== null && Number.isFinite(v));
-  const maxY =
-    mode === "accuracy" || mode === "fast"
-      ? 100
-      : Math.max(1, Math.ceil(Math.max(0.5, ...numeric) * 1.15 * 2) / 2);
-
   const xFor = (idx: number) =>
-    points.length === 1 ? padLeft + innerW / 2 : padLeft + (idx / (points.length - 1)) * innerW;
-  const yFor = (val: number) => padTop + innerH - (Math.max(0, Math.min(maxY, val)) / maxY) * innerH;
-
-  const polyline = (vals: Array<number | null>) => {
-    const coords: string[] = [];
-    vals.forEach((v, idx) => {
-      if (v !== null) coords.push(`${xFor(idx).toFixed(1)},${yFor(v).toFixed(1)}`);
-    });
-    return coords.join(" ");
-  };
+    xLabels.length === 1
+      ? padLeft + innerW / 2
+      : padLeft + (idx / (xLabels.length - 1)) * innerW;
+  const yFor = (val: number) =>
+    padTop + innerH - (Math.max(0, Math.min(maxY, val)) / maxY) * innerH;
 
   const gridTicks = [0, maxY / 2, maxY];
   const formatSpeedTick = (tick: number) =>
     `${Number.isInteger(tick) ? tick : tick.toFixed(1)}/m`;
+
+  const qualifiedRuns = (points: ChartPoint[]): string[] => {
+    const runs: string[] = [];
+    let current: string[] = [];
+    points.forEach((p, idx) => {
+      if (p.value !== null && p.n >= minQualified) {
+        current.push(`${xFor(idx).toFixed(1)},${yFor(p.value).toFixed(1)}`);
+      } else if (current.length > 0) {
+        if (current.length >= 2) runs.push(current.join(" "));
+        current = [];
+      }
+    });
+    if (current.length >= 2) runs.push(current.join(" "));
+    return runs;
+  };
+
+  return (
+    <div className="overflow-x-auto">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full h-auto"
+        style={{ minWidth: `${Math.min(width, Math.max(300, xLabels.length * 42))}px` }}
+        role="img"
+        aria-label={ariaLabel}
+      >
+        {gridTicks.map((tick) => {
+          const y = yFor(tick);
+          return (
+            <g key={tick}>
+              <line
+                x1={padLeft}
+                x2={width - padRight}
+                y1={y}
+                y2={y}
+                stroke="rgba(148,163,184,0.16)"
+                strokeDasharray="3 3"
+              />
+              <text
+                x={padLeft - 6}
+                y={y + 3}
+                textAnchor="end"
+                className="fill-slate-500 text-[10px]"
+              >
+                {yFormat === "speed" ? formatSpeedTick(tick) : `${Math.round(tick)}%`}
+              </text>
+            </g>
+          );
+        })}
+
+        {series.map((s) =>
+          qualifiedRuns(s.points).map((coords, runIdx) => (
+            <polyline
+              key={`${s.bucket}-run-${runIdx}`}
+              fill="none"
+              stroke={s.color}
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              points={coords}
+            />
+          ))
+        )}
+
+        {series.map((s) =>
+          s.points.map((p, idx) => {
+            if (p.value === null) return null;
+            const cx = xFor(idx);
+            const clippedAbove = yFormat === "speed" && p.value > maxY;
+            const cy = yFor(p.value);
+            const qualified = p.n >= minQualified;
+            const titleText = clippedAbove ? `${p.tooltip} · above scale` : p.tooltip;
+            return (
+              <g key={`${s.bucket}-${idx}`}>
+                <title>{titleText}</title>
+                <circle cx={cx} cy={cy} r="9" fill="transparent" />
+                {qualified ? (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r="3.5"
+                    fill={s.color}
+                    stroke="#161d26"
+                    strokeWidth="1.2"
+                  />
+                ) : (
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r="3.2"
+                    fill="#161d26"
+                    stroke={s.color}
+                    strokeWidth="1.6"
+                    strokeOpacity="0.72"
+                  />
+                )}
+                {clippedAbove && (
+                  <path
+                    d={`M ${cx - 3.5} ${cy - 6} L ${cx} ${cy - 10} L ${cx + 3.5} ${cy - 6}`}
+                    fill="none"
+                    stroke={s.color}
+                    strokeWidth="1.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                )}
+              </g>
+            );
+          })
+        )}
+
+        {xLabels.map((label, idx) => (
+          <text
+            key={`${label}-${idx}`}
+            x={xFor(idx)}
+            y={height - 9}
+            textAnchor="middle"
+            className="fill-slate-400 text-[10px]"
+          >
+            {label}
+          </text>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+function WeeklyVolumeChart({ points }: { points: PuzzleSpeedWeeklyPoint[] }) {
+  if (points.length === 0) {
+    return <p className="text-xs text-slate-500">No attempts in the last 12 weeks yet.</p>;
+  }
+
+  const width = Math.max(380, points.length * 46);
+  const height = 186;
+  const padLeft = 40;
+  const padRight = 18;
+  const padTop = 18;
+  const padBottom = 28;
+  const innerW = width - padLeft - padRight;
+  const innerH = height - padTop - padBottom;
+
+  const totals = points.map((p) =>
+    ATTEMPT_BUCKET_META.reduce((sum, m) => sum + (p.attempt_counts?.[m.key] ?? 0), 0)
+  );
+  const maxTotal = Math.max(4, Math.ceil((Math.max(1, ...totals) * 1.15) / 2) * 2);
+  const yFor = (val: number) =>
+    padTop + innerH - (Math.max(0, Math.min(maxTotal, val)) / maxTotal) * innerH;
+  const slotW = innerW / points.length;
+  const barW = Math.min(34, Math.max(14, slotW * 0.56));
+  const gridTicks = [0, Math.round(maxTotal / 2), maxTotal];
+  const baseY = padTop + innerH;
 
   return (
     <div className="space-y-2">
@@ -1365,15 +1437,9 @@ function WeeklyTrendChart({
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-auto"
-          style={{ minWidth: `${Math.min(width, Math.max(320, points.length * 52))}px` }}
+          style={{ minWidth: `${Math.min(width, Math.max(300, points.length * 42))}px` }}
           role="img"
-          aria-label={
-            mode === "speed"
-              ? `Weekly median puzzles per minute and IQR for ${scope}`
-              : mode === "fast"
-              ? `Weekly fast-solve rate for ${scope}`
-              : `Weekly accuracy for ${scope}`
-          }
+          aria-label="Weekly puzzle volume stacked by attempt number"
         >
           {gridTicks.map((tick) => {
             const y = yFor(tick);
@@ -1393,99 +1459,64 @@ function WeeklyTrendChart({
                   textAnchor="end"
                   className="fill-slate-500 text-[10px]"
                 >
-                  {mode === "speed" ? formatSpeedTick(tick) : `${Math.round(tick)}%`}
+                  {tick}
                 </text>
               </g>
             );
           })}
 
           {points.map((point, idx) => {
-            const x = xFor(idx);
-            const fi = firstIqrs[idx];
-            const ri = repeatIqrs[idx];
-            const both = Boolean(fi && ri);
-            const fx = both ? x - 3 : x;
-            const rx = both ? x + 3 : x;
-            return (
-              <g key={`iqr-${point.week_start}`}>
-                {fi && (
-                  <g stroke="#38bdf8" strokeOpacity="0.45" strokeWidth="2">
-                    <line x1={fx} x2={fx} y1={yFor(fi[0])} y2={yFor(fi[1])} />
-                    <line x1={fx - 3} x2={fx + 3} y1={yFor(fi[0])} y2={yFor(fi[0])} />
-                    <line x1={fx - 3} x2={fx + 3} y1={yFor(fi[1])} y2={yFor(fi[1])} />
-                  </g>
-                )}
-                {ri && (
-                  <g stroke="#10b981" strokeOpacity="0.45" strokeWidth="2">
-                    <line x1={rx} x2={rx} y1={yFor(ri[0])} y2={yFor(ri[1])} />
-                    <line x1={rx - 3} x2={rx + 3} y1={yFor(ri[0])} y2={yFor(ri[0])} />
-                    <line x1={rx - 3} x2={rx + 3} y1={yFor(ri[1])} y2={yFor(ri[1])} />
-                  </g>
-                )}
-              </g>
-            );
-          })}
+            const cx = padLeft + (idx + 0.5) * slotW;
+            const x = cx - barW / 2;
+            const counts = point.attempt_counts ?? { "1": 0, "2": 0, "3": 0, "4+": 0 };
+            const total = totals[idx];
+            const breakdown = ATTEMPT_BUCKET_META.map(
+              (m) => `${counts[m.key] ?? 0} ${m.label}`
+            ).join(" · ");
+            const topKey = [...ATTEMPT_BUCKET_META]
+              .reverse()
+              .find((m) => (counts[m.key] ?? 0) > 0)?.key;
+            let currentY = baseY;
 
-          {repeatValues.filter((v) => v !== null).length >= 2 && (
-            <polyline
-              fill="none"
-              stroke="#10b981"
-              strokeWidth="2"
-              strokeDasharray="5 4"
-              points={polyline(repeatValues)}
-            />
-          )}
-          {firstValues.filter((v) => v !== null).length >= 2 && (
-            <polyline
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="2.5"
-              points={polyline(firstValues)}
-            />
-          )}
-
-          {points.map((point, idx) => {
-            const x = xFor(idx);
-            const fv = firstValues[idx];
-            const rv = repeatValues[idx];
-            const fi = firstIqrs[idx];
-            const ri = repeatIqrs[idx];
-            const bothIqr = Boolean(fi && ri);
             return (
               <g key={point.week_start}>
-                {fv !== null && (
-                  <circle cx={bothIqr ? x - 3 : x} cy={yFor(fv)} r="4" className="fill-sky-400">
-                    <title>
-                      {`Week of ${point.label} · ${scope} first sight: ${
-                        mode === "speed"
-                          ? `med ${fv.toFixed(1)}/min (${formatSeconds(point.first_median_ms)})`
-                          : mode === "fast"
-                          ? `${fv.toFixed(1)}% fast & right`
-                          : `${fv.toFixed(1)}%`
-                      }${
-                        fi ? ` · IQR ${fi[0].toFixed(1)}–${fi[1].toFixed(1)}/min` : ""
-                      } (n=${point.first_attempts})`}
-                    </title>
-                  </circle>
-                )}
-                {rv !== null && (
-                  <circle cx={bothIqr ? x + 3 : x} cy={yFor(rv)} r="3.5" className="fill-emerald-400">
-                    <title>
-                      {`Week of ${point.label} · ${scope} repeats: ${
-                        mode === "speed"
-                          ? `med ${rv.toFixed(1)}/min (${formatSeconds(point.repeat_median_ms)})`
-                          : mode === "fast"
-                          ? `${rv.toFixed(1)}% fast & right`
-                          : `${rv.toFixed(1)}%`
-                      }${
-                        ri ? ` · IQR ${ri[0].toFixed(1)}–${ri[1].toFixed(1)}/min` : ""
-                      } (n=${point.repeat_attempts})`}
-                    </title>
-                  </circle>
-                )}
+                <title>{`Week of ${point.label}: ${total} tries (${breakdown})`}</title>
+                <rect
+                  x={padLeft + idx * slotW}
+                  y={padTop}
+                  width={slotW}
+                  height={innerH}
+                  fill="transparent"
+                />
+                {ATTEMPT_BUCKET_META.map((m) => {
+                  const count = counts[m.key] ?? 0;
+                  if (count <= 0) return null;
+                  const segH = (count / maxTotal) * innerH;
+                  currentY -= segH;
+                  return (
+                    <rect
+                      key={m.key}
+                      x={x}
+                      y={currentY}
+                      width={barW}
+                      height={segH}
+                      rx={m.key === topKey ? 2.5 : 0}
+                      fill={m.color}
+                      fillOpacity="0.85"
+                    />
+                  );
+                })}
                 <text
-                  x={x}
-                  y={height - 10}
+                  x={cx}
+                  y={Math.max(12, baseY - (total / maxTotal) * innerH - 4)}
+                  textAnchor="middle"
+                  className="fill-slate-300 text-[10px] tabular-nums"
+                >
+                  {total}
+                </text>
+                <text
+                  x={cx}
+                  y={height - 9}
                   textAnchor="middle"
                   className="fill-slate-400 text-[10px]"
                 >
@@ -1498,25 +1529,17 @@ function WeeklyTrendChart({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
         <div className="flex flex-wrap items-center gap-3">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-sky-400" />
-            First sight
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-            Repeats
-          </span>
-          {mode === "speed" && (
-            <span className="text-slate-500">Bars show IQR (25th–75th percentile)</span>
-          )}
+          {ATTEMPT_BUCKET_META.map((m) => (
+            <span key={m.key} className="inline-flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-sm"
+                style={{ backgroundColor: m.color, opacity: 0.85 }}
+              />
+              {m.label}
+            </span>
+          ))}
         </div>
-        <span className="text-slate-500">
-          {hiddenWeekCount > 0
-            ? `${hiddenWeekCount} week${hiddenWeekCount === 1 ? "" : "s"} with n < ${MIN_TREND_SAMPLES} hidden.`
-            : points.length < 2
-            ? "Trend lines appear after 2 qualifying weeks."
-            : null}
-        </span>
+        <span className="text-slate-500">All active weeks shown.</span>
       </div>
     </div>
   );

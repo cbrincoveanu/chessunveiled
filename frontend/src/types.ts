@@ -683,6 +683,8 @@ export interface PuzzleSpeedBand {
   compression_pct: number | null;
 }
 
+export type PuzzleAttemptBucket = "1" | "2" | "3" | "4+";
+
 export interface PuzzleSpeedTrendSlice {
   first_attempts: number;
   first_accuracy: number | null;
@@ -690,6 +692,10 @@ export interface PuzzleSpeedTrendSlice {
   first_median_ms: number | null;
   first_q1_ms: number | null;
   first_q3_ms: number | null;
+  first_solved_count: number;
+  first_solved_median_ms: number | null;
+  first_solved_q1_ms: number | null;
+  first_solved_q3_ms: number | null;
   repeat_attempts: number;
   repeat_accuracy: number | null;
   repeat_fast_rate: number | null;
@@ -703,6 +709,22 @@ export interface PuzzleSpeedWeeklyPoint {
   label: string;
   overall: PuzzleSpeedTrendSlice;
   by_band: Record<string, PuzzleSpeedTrendSlice>;
+  attempt_counts: Record<PuzzleAttemptBucket, number>;
+}
+
+export interface PuzzleRepeatCurvePoint {
+  attempts: number;
+  solved_count: number;
+  accuracy: number | null;
+  fast_rate: number | null;
+  solved_median_ms: number | null;
+  solved_q1_ms: number | null;
+  solved_q3_ms: number | null;
+}
+
+export interface PuzzleRepeatCurveBand {
+  bucket: string;
+  points: Record<PuzzleAttemptBucket, PuzzleRepeatCurvePoint>;
 }
 
 export interface PuzzleRecentAttempt {
@@ -729,6 +751,7 @@ export interface PuzzleSpeedStats {
   period_days: number;
   bands: PuzzleSpeedBand[];
   weekly_trend: PuzzleSpeedWeeklyPoint[];
+  repeat_curve: PuzzleRepeatCurveBand[];
   recent_attempts: PuzzleRecentAttempt[];
   deltas: {
     accuracy_pct: number | null;
@@ -742,11 +765,14 @@ export interface PuzzleSpeedStats {
     accuracy_last_14: number | null;
     avg_ms_last_14: number | null;
     median_ms_last_14: number | null;
+    fast_rate_last_14: number | null;
     first_sight_attempts: number;
     repeat_attempts: number;
     first_accuracy_last_14: number | null;
+    first_fast_rate_last_14: number | null;
     repeat_accuracy_last_14: number | null;
     first_median_ms_last_14: number | null;
+    first_solved_median_ms_last_14: number | null;
     repeat_median_ms_last_14: number | null;
     previous_attempts: number;
     impulsive_misses: number;
