@@ -280,13 +280,28 @@ async def test_mixed_difficulty_samples_five_buckets(make_user, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_mixed_difficulty_reuses_any_pool_bucket(make_user):
+async def test_mixed_difficulty_fetches_chosen_level_instead_of_draining_other_level(
+    make_user, monkeypatch
+):
+    import app.puzzles as puzzle_module
+
     user = make_user("alice")
-    fake = FakePuzzles()
-    _insert_puzzle("poolmixed", rating=1500)
+    bob = make_user("bob")
+    fake = FakePuzzles(rating=1750)
+    # Even when normal has a cached puzzle, rolling "harder" must fetch harder
+    # instead of silently draining normal.
+    _insert_puzzle("poolnormal", rating=1500)
+    monkeypatch.setattr(puzzle_module, "_choose_mixed_level", lambda: "harder")
     started = await start_attempt(user["id"], fake, difficulty_bucket="mixed")
-    assert started["puzzle_id"] == "poolmixed"
-    assert fake.fetch_calls == 0
+    assert started["puzzle_id"] == "Fetched01"
+    assert fake.fetch_calls == 1
+    assert fake.fetched_buckets[-1] == "harder"
+
+    # When the chosen level IS in the cache, a fresh user reuses it with no Lichess call.
+    monkeypatch.setattr(puzzle_module, "_choose_mixed_level", lambda: "normal")
+    reused = await start_attempt(bob["id"], fake, difficulty_bucket="mixed")
+    assert reused["puzzle_id"] == "poolnormal"
+    assert fake.fetch_calls == 1
 
 
 @pytest.mark.asyncio
@@ -380,9 +395,14 @@ async def test_clock_starts_only_when_client_reports_puzzle_ready(make_user):
     assert first_leg["solved"] is None
 
 
-def test_puzzle_ready_endpoint_starts_the_clock(make_user, session_cookie, csrf):
+def test_puzzle_ready_endpoint_starts_the_clock(
+    make_user, session_cookie, csrf, monkeypatch
+):
+    import app.puzzles as puzzle_module
+
     user = make_user("alice")
     _insert_puzzle()
+    monkeypatch.setattr(puzzle_module, "_choose_mixed_level", lambda: "normal")
     name, token = session_cookie(user["id"])
     with TestClient(app) as client:
         client.cookies.set(name, token)
@@ -658,10 +678,9 @@ def test_mixed_weights_and_safe_ceiling():
     from app.puzzles import DIFFICULTY_FALLBACK_BOUNDS, DIFFICULTY_RATING_BOUNDS, MIXED_WEIGHTS
 
     assert sum(MIXED_WEIGHTS.values()) == 100
+    assert len(set(MIXED_WEIGHTS.values())) == 1
     assert all(high <= 750 for _, high in DIFFICULTY_RATING_BOUNDS.values())
     assert all(high <= 750 for _, high in DIFFICULTY_FALLBACK_BOUNDS.values())
-    assert MIXED_WEIGHTS["easier"] + MIXED_WEIGHTS["normal"] >= 70
-    assert MIXED_WEIGHTS["hardest"] <= 5
 
 
 @pytest.mark.asyncio
@@ -760,9 +779,14 @@ async def test_weekly_trend_computes_iqr_and_keeps_long_attempts(make_user):
 
 
 @pytest.mark.asyncio
-async def test_interleaves_fresh_puzzle_after_three_repeats_with_backlog(make_user):
+async def test_interleaves_fresh_puzzle_after_three_repeats_with_backlog(
+    make_user, monkeypatch
+):
+    import app.puzzles as puzzle_module
+
     user = make_user("alice")
     fake = FakePuzzles(rating=1500)
+    monkeypatch.setattr(puzzle_module, "_choose_mixed_level", lambda: "normal")
     # Seed 5 due repeats and 1 unseen puzzle in the global pool.
     for idx in range(5):
         pid = f"due{idx}"
@@ -1025,6 +1049,7 @@ async def test_speed_stats_repeat_curve_solved_only_and_attempt_counts(make_user
     assert len(stats["weekly_trend"]) == 1
     week = stats["weekly_trend"][0]
     assert week["attempt_counts"] == {"1": 3, "2": 1, "3": 1, "4+": 2}
+    assert week["band_counts"] == {"1600-1999": 7}
     band_slice = week["by_band"]["1600-1999"]
     assert band_slice["first_attempts"] == 3
     assert band_slice["first_solved_count"] == 2

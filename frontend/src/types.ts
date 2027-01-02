@@ -710,6 +710,7 @@ export interface PuzzleSpeedWeeklyPoint {
   overall: PuzzleSpeedTrendSlice;
   by_band: Record<string, PuzzleSpeedTrendSlice>;
   attempt_counts: Record<PuzzleAttemptBucket, number>;
+  band_counts: Record<string, number>;
 }
 
 export interface PuzzleRepeatCurvePoint {

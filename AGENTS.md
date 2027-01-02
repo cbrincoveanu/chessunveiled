@@ -71,9 +71,11 @@ no lint/formatter configuration.
   `difficulty_bucket` column is relative to whoever fetched the puzzle, so use
   the requester's `puzzle_rating` plus the difficulty band. Never let cached
   high-rated puzzles leak to low-rated users; no selected puzzle may exceed the
-  user's rating by more than 750 points. Mixed samples all five weighted levels,
-  including an occasional much-easier confidence puzzle. On a 429 or empty fetch,
-  fall back only inside the safe widened band for the same angle before failing.
+  user's rating by more than 750 points. Mixed samples all five levels
+  equally (`20%` each), selects uniformly inside the chosen level's rating
+  band, and fetches that level when empty instead of draining another cached
+  level. On a 429 or empty fetch, fall back only inside the safe widened band
+  for the same angle before failing.
 - **Puzzle SRS:** a first fast solve retries in 4 days, a second schedules a
   12-day confirmation, and mastered puzzles graduate at 35 days and keep
   expanding on fast reviews (interval doubling, capped at 3650). Slow or missed

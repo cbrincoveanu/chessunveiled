@@ -38,8 +38,9 @@ DIFFICULTY_LEVELS = ("easiest", "easier", "normal", "harder", "hardest")
 # so the Lichess bucket label alone cannot be trusted for cache selection.
 # Selection is driven by absolute puzzle rating relative to the requesting
 # user's puzzle rating instead.
-# Calibrated around the Woodpecker sweet spot (high-volume pattern recognition,
-# ~30-60s solves) while keeping an easier warm-up and rare stretch puzzles.
+# Equal-weight mix across all five difficulty levels relative to the requesting
+# user's puzzle rating so each band fills evenly over time, while keeping the
+# same +750 safety ceiling above the user's rating.
 DIFFICULTY_TARGET_OFFSETS: dict[str, int] = {
     "easiest": -600,
     "easier": -300,
@@ -64,11 +65,11 @@ DIFFICULTY_FALLBACK_BOUNDS: dict[str, tuple[int, int]] = {
     "hardest": (-100, 750),
 }
 MIXED_WEIGHTS: dict[str, int] = {
-    "easiest": 10,
-    "easier": 40,
-    "normal": 35,
-    "harder": 10,
-    "hardest": 5,
+    "easiest": 20,
+    "easier": 20,
+    "normal": 20,
+    "harder": 20,
+    "hardest": 20,
 }
 MIN_PUZZLE_RATING = 600
 MAX_PUZZLE_RATING = 3200
@@ -225,9 +226,9 @@ def _select_pool_puzzle(
             rating_bounds = _difficulty_band(user_rating, difficulty_bucket)
         else:
             rating_bounds = _fallback_band(user_rating, difficulty_bucket)
-    low, high, target = rating_bounds
+    low, high, _target = rating_bounds
     with db_session() as conn:
-        rows = conn.execute(
+        row = conn.execute(
             """
             SELECT p.*, s.attempts AS srs_attempts
             FROM puzzles p
@@ -237,15 +238,14 @@ def _select_pool_puzzle(
               AND p.angle = %s
               AND p.rating IS NOT NULL
               AND p.rating BETWEEN %s AND %s
-            ORDER BY abs(p.rating - %s) ASC, random()
-            LIMIT 24
+            ORDER BY random()
+            LIMIT 1
             """,
-            (user_id, angle, low, high, target),
-        ).fetchall()
-    if not rows:
+            (user_id, angle, low, high),
+        ).fetchone()
+    if not row:
         return None
-    candidates = [dict(row) for row in rows[: min(len(rows), 12)]]
-    return random.choice(candidates)
+    return dict(row)
 
 
 def _select_pool_puzzle_for_choice(
@@ -363,19 +363,23 @@ async def _ensure_pool(
 ) -> bool:
     """Enroll a global or freshly-fetched puzzle. Returns True when one is ready."""
     user_rating = _get_user_puzzle_rating(user_id)
-    candidate = _select_pool_puzzle_for_choice(
-        user_id, user_rating, angle, difficulty_bucket
-    )
+    if difficulty_bucket == "mixed":
+        # Pick the target level up front so an empty level triggers a Lichess
+        # fetch for that level instead of silently draining whichever other
+        # level happens to have cached puzzles left.
+        chosen_level = _choose_mixed_level()
+        candidate = _select_pool_puzzle(user_id, user_rating, angle, chosen_level)
+        fetch_bucket = chosen_level
+    else:
+        candidate = _select_pool_puzzle_for_choice(
+            user_id, user_rating, angle, difficulty_bucket
+        )
+        fetch_bucket = difficulty_bucket
     if candidate is not None:
         with db_session() as conn:
             _enroll(conn, user_id, _puzzle_dict(candidate))
         return True
 
-    fetch_bucket = (
-        _choose_mixed_level()
-        if difficulty_bucket == "mixed"
-        else difficulty_bucket
-    )
     try:
         fetched = await lichess.fetch_puzzle_batch(angle, fetch_bucket, nb=30)
     except LichessRateLimitError:
@@ -1118,9 +1122,12 @@ def speed_stats(user_id: str) -> dict[str, Any]:
         week_dt = datetime.fromisoformat(week_start)
         week_bands: dict[str, list[dict[str, Any]]] = {}
         attempt_counts = {ab: 0 for ab in ATTEMPT_BUCKETS}
+        band_counts: dict[str, int] = {}
         for row in week_rows:
-            week_bands.setdefault(_rating_bucket(row["puzzle_rating"]), []).append(row)
+            bucket = _rating_bucket(row["puzzle_rating"])
+            week_bands.setdefault(bucket, []).append(row)
             attempt_counts[_attempt_bucket(int(row["attempt_no"]))] += 1
+            band_counts[bucket] = band_counts.get(bucket, 0) + 1
         by_band = {
             bucket: _summarize_slice(week_bands[bucket])
             for bucket in RATING_BANDS
@@ -1133,6 +1140,7 @@ def speed_stats(user_id: str) -> dict[str, Any]:
                 "overall": _summarize_slice(week_rows),
                 "by_band": by_band,
                 "attempt_counts": attempt_counts,
+                "band_counts": band_counts,
             }
         )
 

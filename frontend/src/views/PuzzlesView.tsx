@@ -742,6 +742,8 @@ function SpeedStatsPanel({
   stats: PuzzleSpeedStats | null;
   loading: boolean;
 }) {
+  const [volumeMode, setVolumeMode] = useState<"attempt" | "band">("attempt");
+
   if (loading && !stats) {
     return (
       <div className="p-6 rounded-xl bg-[#161d26] border border-slate-800 text-sm text-slate-400 animate-pulse">
@@ -776,14 +778,13 @@ function SpeedStatsPanel({
       points: weeks.map((week) => {
         const slice = week.by_band[bucket];
         if (!slice || slice.first_attempts === 0) {
-          return { value: null, n: 0, tooltip: "" };
+          return { value: null, n: 0, tooltip: "", shortValue: "" };
         }
         return {
           value: slice.first_accuracy,
           n: slice.first_attempts,
-          tooltip: `Week of ${week.label} · ${bucket} first sight: ${formatPct(
-            slice.first_accuracy
-          )} (n=${slice.first_attempts})`,
+          shortValue: formatPct(slice.first_accuracy),
+          tooltip: `${bucket}: ${formatPct(slice.first_accuracy)} (n=${slice.first_attempts})`,
         };
       }),
     }))
@@ -797,37 +798,18 @@ function SpeedStatsPanel({
         const slice = week.by_band[bucket];
         const perMin = slice ? msToPerMin(slice.first_solved_median_ms) : null;
         if (!slice || slice.first_solved_count === 0 || perMin === null) {
-          return { value: null, n: 0, tooltip: "" };
+          return { value: null, n: 0, tooltip: "", shortValue: "" };
         }
         return {
           value: perMin,
           n: slice.first_solved_count,
-          tooltip: `Week of ${week.label} · ${bucket} first sight solved: ${perMin.toFixed(
-            1
-          )}/min (med ${formatSeconds(slice.first_solved_median_ms)})${formatSpeedIqr(
+          shortValue: `${perMin.toFixed(1)}/m`,
+          tooltip: `${bucket}: ${perMin.toFixed(1)}/min (med ${formatSeconds(
+            slice.first_solved_median_ms
+          )})${formatSpeedIqr(
             slice.first_solved_q1_ms,
             slice.first_solved_q3_ms
           )} (n=${slice.first_solved_count} solved)`,
-        };
-      }),
-    }))
-    .filter((s) => s.points.some((p) => p.value !== null));
-
-  const firstSightFastSeries: ChartSeries[] = activeBands
-    .map((bucket) => ({
-      bucket,
-      color: BAND_COLORS[bucket] ?? "#94a3b8",
-      points: weeks.map((week) => {
-        const slice = week.by_band[bucket];
-        if (!slice || slice.first_attempts === 0) {
-          return { value: null, n: 0, tooltip: "" };
-        }
-        return {
-          value: slice.first_fast_rate,
-          n: slice.first_attempts,
-          tooltip: `Week of ${week.label} · ${bucket} first sight fast & right: ${formatPct(
-            slice.first_fast_rate
-          )} (n=${slice.first_attempts})`,
         };
       }),
     }))
@@ -839,17 +821,16 @@ function SpeedStatsPanel({
       return {
         bucket,
         color: BAND_COLORS[bucket] ?? "#94a3b8",
-        points: ATTEMPT_BUCKET_META.map(({ key, label }) => {
+        points: ATTEMPT_BUCKET_META.map(({ key }) => {
           const pt = band?.points[key];
           if (!pt || pt.attempts === 0) {
-            return { value: null, n: 0, tooltip: "" };
+            return { value: null, n: 0, tooltip: "", shortValue: "" };
           }
           return {
             value: pt.accuracy,
             n: pt.attempts,
-            tooltip: `Attempt ${label} · ${bucket}: ${formatPct(
-              pt.accuracy
-            )} accuracy (n=${pt.attempts})`,
+            shortValue: formatPct(pt.accuracy),
+            tooltip: `${bucket}: ${formatPct(pt.accuracy)} (n=${pt.attempts})`,
           };
         }),
       };
@@ -862,18 +843,19 @@ function SpeedStatsPanel({
       return {
         bucket,
         color: BAND_COLORS[bucket] ?? "#94a3b8",
-        points: ATTEMPT_BUCKET_META.map(({ key, label }) => {
+        points: ATTEMPT_BUCKET_META.map(({ key }) => {
           const pt = band?.points[key];
           const perMin = pt ? msToPerMin(pt.solved_median_ms) : null;
           if (!pt || pt.solved_count === 0 || perMin === null) {
-            return { value: null, n: 0, tooltip: "" };
+            return { value: null, n: 0, tooltip: "", shortValue: "" };
           }
           return {
             value: perMin,
             n: pt.solved_count,
-            tooltip: `Attempt ${label} · ${bucket} solved: ${perMin.toFixed(
-              1
-            )}/min (med ${formatSeconds(pt.solved_median_ms)})${formatSpeedIqr(
+            shortValue: `${perMin.toFixed(1)}/m`,
+            tooltip: `${bucket}: ${perMin.toFixed(1)}/min (med ${formatSeconds(
+              pt.solved_median_ms
+            )})${formatSpeedIqr(
               pt.solved_q1_ms,
               pt.solved_q3_ms
             )} (n=${pt.solved_count} solved)`,
@@ -1045,32 +1027,44 @@ function SpeedStatsPanel({
           />
         </section>
 
-        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-100">
-              First-sight fast &amp; right over time
-            </h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Weekly % solved right &amp; within baseline target on attempt #1.
-            </p>
+        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-100">Weekly volume</h3>
+              <p className="text-[11px] text-slate-500 mt-0.5">
+                {volumeMode === "attempt"
+                  ? "All attempts per week, stacked by attempt # (last 12 weeks)."
+                  : "All attempts per week, stacked by rating band (last 12 weeks)."}
+              </p>
+            </div>
+            <div className="inline-flex rounded-lg bg-slate-900 border border-slate-800 p-0.5 text-[11px]">
+              <button
+                onClick={() => setVolumeMode("attempt")}
+                className={`px-2.5 py-1 rounded-md font-semibold ${
+                  volumeMode === "attempt"
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Attempt #
+              </button>
+              <button
+                onClick={() => setVolumeMode("band")}
+                className={`px-2.5 py-1 rounded-md font-semibold ${
+                  volumeMode === "band"
+                    ? "bg-emerald-500/20 text-emerald-300"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Rating band
+              </button>
+            </div>
           </div>
-          <MultiBandLineChart
-            xLabels={weekLabels}
-            series={firstSightFastSeries}
-            yFormat="pct"
-            ariaLabel="Weekly first-sight fast and right rate by rating band"
-            emptyMessage="No first-sight attempts in the last 12 weeks yet."
+          <WeeklyVolumeChart
+            points={weeks}
+            mode={volumeMode}
+            activeBands={activeBands}
           />
-        </section>
-
-        <section className="p-4 rounded-xl bg-[#161d26] border border-slate-800 space-y-3">
-          <div>
-            <h3 className="text-sm font-semibold text-slate-100">Weekly volume</h3>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              All attempts per week, stacked by attempt # (last 12 weeks).
-            </p>
-          </div>
-          <WeeklyVolumeChart points={weeks} />
         </section>
       </div>
 
@@ -1213,6 +1207,7 @@ interface ChartPoint {
   value: number | null;
   n: number;
   tooltip: string;
+  shortValue: string;
 }
 
 interface ChartSeries {
@@ -1236,6 +1231,7 @@ function MultiBandLineChart({
   emptyMessage: string;
   minQualified?: number;
 }) {
+  const [activeCol, setActiveCol] = useState<number | null>(null);
   const hasAnyPoint =
     xLabels.length > 0 && series.some((s) => s.points.some((p) => p.value !== null));
   if (!hasAnyPoint) {
@@ -1277,16 +1273,47 @@ function MultiBandLineChart({
   const yFor = (val: number) =>
     padTop + innerH - (Math.max(0, Math.min(maxY, val)) / maxY) * innerH;
 
+  // Fan out dots that would otherwise overlap at the same x-position so no
+  // series can hide another (e.g. two bands both near 89% in the same week).
+  const xOffsets: number[][] = series.map(() => new Array(xLabels.length).fill(0));
+  for (let idx = 0; idx < xLabels.length; idx += 1) {
+    const placed: Array<{ sIdx: number; y: number }> = [];
+    series.forEach((s, sIdx) => {
+      const val = s.points[idx]?.value;
+      if (val !== null && val !== undefined) {
+        placed.push({ sIdx, y: yFor(val) });
+      }
+    });
+    placed.sort((a, b) => a.y - b.y);
+    const clusters: Array<Array<{ sIdx: number; y: number }>> = [];
+    for (const item of placed) {
+      const prev = clusters[clusters.length - 1];
+      if (prev && item.y - prev[prev.length - 1].y < 8.5) {
+        prev.push(item);
+      } else {
+        clusters.push([item]);
+      }
+    }
+    for (const cluster of clusters) {
+      if (cluster.length <= 1) continue;
+      cluster.forEach((item, pos) => {
+        xOffsets[item.sIdx][idx] = (pos - (cluster.length - 1) / 2) * 9;
+      });
+    }
+  }
+
   const gridTicks = [0, maxY / 2, maxY];
   const formatSpeedTick = (tick: number) =>
     `${Number.isInteger(tick) ? tick : tick.toFixed(1)}/m`;
 
-  const qualifiedRuns = (points: ChartPoint[]): string[] => {
+  const qualifiedRuns = (sIdx: number, points: ChartPoint[]): string[] => {
     const runs: string[] = [];
     let current: string[] = [];
     points.forEach((p, idx) => {
       if (p.value !== null && p.n >= minQualified) {
-        current.push(`${xFor(idx).toFixed(1)},${yFor(p.value).toFixed(1)}`);
+        current.push(
+          `${(xFor(idx) + xOffsets[sIdx][idx]).toFixed(1)},${yFor(p.value).toFixed(1)}`
+        );
       } else if (current.length > 0) {
         if (current.length >= 2) runs.push(current.join(" "));
         current = [];
@@ -1296,122 +1323,226 @@ function MultiBandLineChart({
     return runs;
   };
 
+  const focusedCol =
+    activeCol !== null && activeCol < xLabels.length ? activeCol : null;
+  const focusedItems =
+    focusedCol !== null
+      ? series
+          .map((s) => ({ bucket: s.bucket, color: s.color, point: s.points[focusedCol] }))
+          .filter((item) => item.point && item.point.value !== null)
+      : [];
+
   return (
-    <div className="overflow-x-auto">
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className="w-full h-auto"
-        style={{ minWidth: `${Math.min(width, Math.max(300, xLabels.length * 42))}px` }}
-        role="img"
-        aria-label={ariaLabel}
-      >
-        {gridTicks.map((tick) => {
-          const y = yFor(tick);
-          return (
-            <g key={tick}>
-              <line
-                x1={padLeft}
-                x2={width - padRight}
-                y1={y}
-                y2={y}
-                stroke="rgba(148,163,184,0.16)"
-                strokeDasharray="3 3"
-              />
-              <text
-                x={padLeft - 6}
-                y={y + 3}
-                textAnchor="end"
-                className="fill-slate-500 text-[10px]"
-              >
-                {yFormat === "speed" ? formatSpeedTick(tick) : `${Math.round(tick)}%`}
-              </text>
-            </g>
-          );
-        })}
-
-        {series.map((s) =>
-          qualifiedRuns(s.points).map((coords, runIdx) => (
-            <polyline
-              key={`${s.bucket}-run-${runIdx}`}
-              fill="none"
-              stroke={s.color}
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              points={coords}
-            />
-          ))
-        )}
-
-        {series.map((s) =>
-          s.points.map((p, idx) => {
-            if (p.value === null) return null;
-            const cx = xFor(idx);
-            const clippedAbove = yFormat === "speed" && p.value > maxY;
-            const cy = yFor(p.value);
-            const qualified = p.n >= minQualified;
-            const titleText = clippedAbove ? `${p.tooltip} · above scale` : p.tooltip;
+    <div className="space-y-1.5">
+      <div className="overflow-x-auto">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="w-full h-auto"
+          style={{ minWidth: `${Math.min(width, Math.max(300, xLabels.length * 42))}px` }}
+          role="img"
+          aria-label={ariaLabel}
+          onMouseLeave={() => setActiveCol(null)}
+        >
+          {gridTicks.map((tick) => {
+            const y = yFor(tick);
             return (
-              <g key={`${s.bucket}-${idx}`}>
-                <title>{titleText}</title>
-                <circle cx={cx} cy={cy} r="9" fill="transparent" />
-                {qualified ? (
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r="3.5"
-                    fill={s.color}
-                    stroke="#161d26"
-                    strokeWidth="1.2"
-                  />
-                ) : (
-                  <circle
-                    cx={cx}
-                    cy={cy}
-                    r="3.2"
-                    fill="#161d26"
-                    stroke={s.color}
-                    strokeWidth="1.6"
-                    strokeOpacity="0.72"
-                  />
-                )}
-                {clippedAbove && (
-                  <path
-                    d={`M ${cx - 3.5} ${cy - 6} L ${cx} ${cy - 10} L ${cx + 3.5} ${cy - 6}`}
-                    fill="none"
-                    stroke={s.color}
-                    strokeWidth="1.4"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                )}
+              <g key={tick}>
+                <line
+                  x1={padLeft}
+                  x2={width - padRight}
+                  y1={y}
+                  y2={y}
+                  stroke="rgba(148,163,184,0.16)"
+                  strokeDasharray="3 3"
+                />
+                <text
+                  x={padLeft - 6}
+                  y={y + 3}
+                  textAnchor="end"
+                  className="fill-slate-500 text-[10px]"
+                >
+                  {yFormat === "speed" ? formatSpeedTick(tick) : `${Math.round(tick)}%`}
+                </text>
               </g>
             );
-          })
-        )}
+          })}
 
-        {xLabels.map((label, idx) => (
-          <text
-            key={`${label}-${idx}`}
-            x={xFor(idx)}
-            y={height - 9}
-            textAnchor="middle"
-            className="fill-slate-400 text-[10px]"
-          >
-            {label}
-          </text>
-        ))}
-      </svg>
+          {focusedCol !== null && (
+            <line
+              x1={xFor(focusedCol)}
+              x2={xFor(focusedCol)}
+              y1={padTop}
+              y2={padTop + innerH}
+              stroke="rgba(148,163,184,0.28)"
+              strokeWidth="1"
+              pointerEvents="none"
+            />
+          )}
+
+          {series.map((s, sIdx) =>
+            qualifiedRuns(sIdx, s.points).map((coords, runIdx) => (
+              <polyline
+                key={`${s.bucket}-run-${runIdx}`}
+                fill="none"
+                stroke={s.color}
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                points={coords}
+                pointerEvents="none"
+              />
+            ))
+          )}
+
+          {series.map((s, sIdx) =>
+            s.points.map((p, idx) => {
+              if (p.value === null) return null;
+              const cx = xFor(idx) + xOffsets[sIdx][idx];
+              const clippedAbove = yFormat === "speed" && p.value > maxY;
+              const cy = yFor(p.value);
+              const qualified = p.n >= minQualified;
+              return (
+                <g key={`${s.bucket}-${idx}`} pointerEvents="none">
+                  {qualified ? (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r="3.5"
+                      fill={s.color}
+                      stroke="#161d26"
+                      strokeWidth="1.2"
+                    />
+                  ) : (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r="3.2"
+                      fill="#161d26"
+                      stroke={s.color}
+                      strokeWidth="1.6"
+                      strokeOpacity="0.82"
+                    />
+                  )}
+                  {clippedAbove && (
+                    <path
+                      d={`M ${cx - 3.5} ${cy - 6} L ${cx} ${cy - 10} L ${cx + 3.5} ${cy - 6}`}
+                      fill="none"
+                      stroke={s.color}
+                      strokeWidth="1.4"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
+                </g>
+              );
+            })
+          )}
+
+          {xLabels.map((label, idx) => {
+            const cx = xFor(idx);
+            const step = xLabels.length > 1 ? innerW / (xLabels.length - 1) : innerW;
+            const rectX =
+              idx === 0 ? padLeft - 10 : cx - step / 2;
+            const rectW =
+              xLabels.length === 1
+                ? innerW + 20
+                : idx === 0 || idx === xLabels.length - 1
+                ? step / 2 + 10
+                : step;
+            const lines = series
+              .map((s) => {
+                const pt = s.points[idx];
+                if (!pt || pt.value === null) return null;
+                const clipped = yFormat === "speed" && pt.value > maxY;
+                return `${pt.tooltip}${clipped ? " · above scale" : ""}`;
+              })
+              .filter((line): line is string => line !== null);
+            return (
+              <g key={`col-${label}-${idx}`}>
+                <rect
+                  x={rectX}
+                  y={padTop - 8}
+                  width={rectW}
+                  height={innerH + 26}
+                  fill="transparent"
+                  className="cursor-pointer"
+                  onMouseEnter={() => setActiveCol(idx)}
+                  onClick={() => setActiveCol((prev) => (prev === idx ? null : idx))}
+                >
+                  <title>
+                    {lines.length > 0 ? `${label}\n${lines.join("\n")}` : label}
+                  </title>
+                </rect>
+                <text
+                  x={cx}
+                  y={height - 9}
+                  textAnchor="middle"
+                  pointerEvents="none"
+                  className={`text-[10px] ${
+                    focusedCol === idx ? "fill-slate-100 font-semibold" : "fill-slate-400"
+                  }`}
+                >
+                  {label}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      </div>
+      <div className="min-h-[18px] text-[11px] text-slate-400 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+        {focusedCol !== null && focusedItems.length > 0 ? (
+          <>
+            <span className="font-semibold text-slate-200">{xLabels[focusedCol]}</span>
+            {focusedItems.map(({ bucket, color, point }) => (
+              <span
+                key={bucket}
+                className="inline-flex items-center gap-1 tabular-nums"
+              >
+                <span
+                  className="w-2 h-2 rounded-full"
+                  style={
+                    point.n >= minQualified
+                      ? { backgroundColor: color }
+                      : { border: `1.5px solid ${color}` }
+                  }
+                />
+                <span className="font-mono text-slate-400">{bucket}</span>
+                <span className="text-slate-200">{point.shortValue}</span>
+                <span className="text-slate-500">(n={point.n})</span>
+              </span>
+            ))}
+          </>
+        ) : (
+          <span className="text-slate-500">Hover or tap a column for all bands.</span>
+        )}
+      </div>
     </div>
   );
 }
 
-function WeeklyVolumeChart({ points }: { points: PuzzleSpeedWeeklyPoint[] }) {
+function WeeklyVolumeChart({
+  points,
+  mode,
+  activeBands,
+}: {
+  points: PuzzleSpeedWeeklyPoint[];
+  mode: "attempt" | "band";
+  activeBands: string[];
+}) {
   if (points.length === 0) {
     return <p className="text-xs text-slate-500">No attempts in the last 12 weeks yet.</p>;
   }
 
-  const width = Math.max(380, points.length * 46);
+  const segments =
+    mode === "attempt"
+      ? ATTEMPT_BUCKET_META.map((m) => ({ key: m.key, label: m.label, color: m.color }))
+      : activeBands.map((bucket) => ({
+          key: bucket,
+          label: bucket,
+          color: BAND_COLORS[bucket] ?? "#94a3b8",
+        }));
+
+  const width = Math.max(640, points.length * 64);
   const height = 186;
   const padLeft = 40;
   const padRight = 18;
@@ -1420,14 +1551,18 @@ function WeeklyVolumeChart({ points }: { points: PuzzleSpeedWeeklyPoint[] }) {
   const innerW = width - padLeft - padRight;
   const innerH = height - padTop - padBottom;
 
-  const totals = points.map((p) =>
-    ATTEMPT_BUCKET_META.reduce((sum, m) => sum + (p.attempt_counts?.[m.key] ?? 0), 0)
-  );
+  const countsFor = (p: PuzzleSpeedWeeklyPoint): Record<string, number> =>
+    mode === "attempt" ? p.attempt_counts ?? {} : p.band_counts ?? {};
+
+  const totals = points.map((p) => {
+    const counts = countsFor(p);
+    return segments.reduce((sum, s) => sum + (counts[s.key] ?? 0), 0);
+  });
   const maxTotal = Math.max(4, Math.ceil((Math.max(1, ...totals) * 1.15) / 2) * 2);
   const yFor = (val: number) =>
     padTop + innerH - (Math.max(0, Math.min(maxTotal, val)) / maxTotal) * innerH;
   const slotW = innerW / points.length;
-  const barW = Math.min(34, Math.max(14, slotW * 0.56));
+  const barW = Math.min(44, Math.max(18, slotW * 0.48));
   const gridTicks = [0, Math.round(maxTotal / 2), maxTotal];
   const baseY = padTop + innerH;
 
@@ -1437,9 +1572,13 @@ function WeeklyVolumeChart({ points }: { points: PuzzleSpeedWeeklyPoint[] }) {
         <svg
           viewBox={`0 0 ${width} ${height}`}
           className="w-full h-auto"
-          style={{ minWidth: `${Math.min(width, Math.max(300, points.length * 42))}px` }}
+          style={{ minWidth: `${Math.min(width, Math.max(320, points.length * 52))}px` }}
           role="img"
-          aria-label="Weekly puzzle volume stacked by attempt number"
+          aria-label={
+            mode === "attempt"
+              ? "Weekly puzzle volume stacked by attempt number"
+              : "Weekly puzzle volume stacked by rating band"
+          }
         >
           {gridTicks.map((tick) => {
             const y = yFor(tick);
@@ -1468,19 +1607,22 @@ function WeeklyVolumeChart({ points }: { points: PuzzleSpeedWeeklyPoint[] }) {
           {points.map((point, idx) => {
             const cx = padLeft + (idx + 0.5) * slotW;
             const x = cx - barW / 2;
-            const counts = point.attempt_counts ?? { "1": 0, "2": 0, "3": 0, "4+": 0 };
+            const counts = countsFor(point);
             const total = totals[idx];
-            const breakdown = ATTEMPT_BUCKET_META.map(
-              (m) => `${counts[m.key] ?? 0} ${m.label}`
-            ).join(" · ");
-            const topKey = [...ATTEMPT_BUCKET_META]
+            const breakdown = segments
+              .filter((s) => (counts[s.key] ?? 0) > 0)
+              .map((s) => `${counts[s.key] ?? 0} ${s.label}`)
+              .join(" · ");
+            const topKey = [...segments]
               .reverse()
-              .find((m) => (counts[m.key] ?? 0) > 0)?.key;
+              .find((s) => (counts[s.key] ?? 0) > 0)?.key;
             let currentY = baseY;
 
             return (
               <g key={point.week_start}>
-                <title>{`Week of ${point.label}: ${total} tries (${breakdown})`}</title>
+                <title>
+                  {`Week of ${point.label}: ${total} tries${breakdown ? ` (${breakdown})` : ""}`}
+                </title>
                 <rect
                   x={padLeft + idx * slotW}
                   y={padTop}
@@ -1488,20 +1630,20 @@ function WeeklyVolumeChart({ points }: { points: PuzzleSpeedWeeklyPoint[] }) {
                   height={innerH}
                   fill="transparent"
                 />
-                {ATTEMPT_BUCKET_META.map((m) => {
-                  const count = counts[m.key] ?? 0;
+                {segments.map((s) => {
+                  const count = counts[s.key] ?? 0;
                   if (count <= 0) return null;
                   const segH = (count / maxTotal) * innerH;
                   currentY -= segH;
                   return (
                     <rect
-                      key={m.key}
+                      key={s.key}
                       x={x}
                       y={currentY}
                       width={barW}
                       height={segH}
-                      rx={m.key === topKey ? 2.5 : 0}
-                      fill={m.color}
+                      rx={s.key === topKey ? 2.5 : 0}
+                      fill={s.color}
                       fillOpacity="0.85"
                     />
                   );
@@ -1529,13 +1671,18 @@ function WeeklyVolumeChart({ points }: { points: PuzzleSpeedWeeklyPoint[] }) {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
         <div className="flex flex-wrap items-center gap-3">
-          {ATTEMPT_BUCKET_META.map((m) => (
-            <span key={m.key} className="inline-flex items-center gap-1.5">
+          {segments.map((s) => (
+            <span
+              key={s.key}
+              className={`inline-flex items-center gap-1.5 ${
+                mode === "band" ? "font-mono" : ""
+              }`}
+            >
               <span
                 className="w-2.5 h-2.5 rounded-sm"
-                style={{ backgroundColor: m.color, opacity: 0.85 }}
+                style={{ backgroundColor: s.color, opacity: 0.85 }}
               />
-              {m.label}
+              {s.label}
             </span>
           ))}
         </div>

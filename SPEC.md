@@ -188,11 +188,12 @@ every read, mutation, and poll.
   (once history exceeds 14 days), weekly first-sight accuracy, weekly
   first-sight solved-only speed (puzzles/min), repetition curves for accuracy
   and solved-only speed across attempt buckets `1st` / `2nd` / `3rd` / `4+`
-  (noting SRS selection bias on higher repeats), weekly first-sight fast &
-  right rate, and weekly volume stacked by attempt bucket. Points with `n < 8`
-  render as unconnected hollow dots. The page also lists the 25 most recent
-  puzzle attempts with current SRS status, keeps long solves intact, and flags
-  impulsive misses.
+  (noting SRS selection bias on higher repeats), and a full-width weekly
+  volume bar chart toggling between `Attempt #` and `Rating band`. Points with
+  `n < 8` render as unconnected hollow dots, colliding dots fan out
+  horizontally, and column hover/tap reveals all bands at once. The page also
+  lists the 25 most recent puzzle attempts with current SRS status, keeps long
+  solves intact, and flags impulsive misses.
 - `GET /api/stats/public` serves anonymous aggregate counts (cached for 60s)
   for the footer Site stats overlay.
 
